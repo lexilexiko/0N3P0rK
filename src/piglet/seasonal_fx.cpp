@@ -730,12 +730,10 @@ static void drawLeafPiles(M5Canvas& canvas, bool flash) {
         if (!pile.active || pile.count == 0) continue;
         int rows = (pile.count + 1) / 2;
         if (rows < 2) rows = 2;
-        const uint16_t dark = flash ? 0xFFFF : 0x8A20;
         const int baseX = (int)wrapFieldX(pile.x);
         for (int pass = -1; pass <= 1; pass++) {
             const int x = baseX + pass * width;
             if (x < -16 || x > DISPLAY_W + 16) continue;
-            canvas.fillRect(x - 9, 104 - rows * 3, 18, rows * 3, dark);
             for (uint8_t i = 0; i < pile.count; i++) {
                 const int spread = (int)(i % 2) * 6 - 3;
                 const int row = (int)(i / 2);
