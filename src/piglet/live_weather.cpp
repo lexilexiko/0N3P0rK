@@ -10,7 +10,11 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/portmacro.h>
+#include <freertos/task.h>
 #include <math.h>
+#include <atomic>
 #include <stdio.h>
 #include <string.h>
 
@@ -20,15 +24,27 @@ static Preferences s_prefs;
 static bool s_ready = false;
 static bool s_enabled = false;
 static bool s_hasSnapshot = false;
+static uint16_t s_refreshInterval = 30;
+static std::atomic<bool> s_refreshing{false};
+static bool s_autoAttempted = false;
+static uint32_t s_lastAutoAttemptMs = 0;
 static char s_city[33] = "";
 static char s_summary[20] = "NO DATA";
 static Weather::Phase s_phase = Weather::Phase::CLEAR;
 static bool s_snow = false;
+static portMUX_TYPE s_pendingMux = portMUX_INITIALIZER_UNLOCKED;
+static bool s_pendingReady = false;
+static char s_pendingSummary[20] = "";
+static Weather::Phase s_pendingPhase = Weather::Phase::CLEAR;
+static bool s_pendingSnow = false;
 
 static void setMessage(char* message, size_t messageSize, const char* value) {
     if (!message || messageSize == 0) return;
     snprintf(message, messageSize, "%s", value);
 }
+
+static bool refreshNowImpl(char* message, size_t messageSize,
+                           bool allowConnection, bool publishSnapshot);
 
 static bool isNumber(JsonVariantConst value) {
     return value.is<int>() || value.is<double>();
@@ -42,8 +58,64 @@ bool begin() {
     }
     s_prefs.getString("city", s_city, sizeof(s_city));
     s_enabled = s_prefs.getBool("enabled", false);
+    s_refreshInterval = s_prefs.getUShort("interval", 30);
+    if (s_refreshInterval < 5 || s_refreshInterval > 120)
+        s_refreshInterval = 30;
+    s_refreshing.store(false);
+    s_autoAttempted = false;
     s_ready = true;
     return true;
+}
+
+static void applySnapshot(const char* summary, Weather::Phase phase, bool snow) {
+    snprintf(s_summary, sizeof(s_summary), "%s", summary);
+    s_phase = phase;
+    s_snow = snow;
+    s_hasSnapshot = true;
+    if (s_enabled) Weather::setLiveCondition(s_phase, s_snow);
+}
+
+void tick() {
+    if (!s_ready) return;
+
+    char pendingSummary[sizeof(s_pendingSummary)];
+    Weather::Phase pendingPhase = Weather::Phase::CLEAR;
+    bool pendingSnow = false;
+    bool hasPending = false;
+    portENTER_CRITICAL(&s_pendingMux);
+    if (s_pendingReady) {
+        snprintf(pendingSummary, sizeof(pendingSummary), "%s", s_pendingSummary);
+        pendingPhase = s_pendingPhase;
+        pendingSnow = s_pendingSnow;
+        s_pendingReady = false;
+        hasPending = true;
+    }
+    portEXIT_CRITICAL(&s_pendingMux);
+    if (hasPending) applySnapshot(pendingSummary, pendingPhase, pendingSnow);
+
+    if (!s_enabled || !s_city[0] || !Net::cfg().keepHomeWifi ||
+        !Net::staLinked() || Cap::isRunning())
+        return;
+
+    const uint32_t now = millis();
+    const uint32_t intervalMs = (uint32_t)s_refreshInterval * 60000u;
+    if (s_autoAttempted && (uint32_t)(now - s_lastAutoAttemptMs) < intervalMs)
+        return;
+
+    bool expected = false;
+    if (!s_refreshing.compare_exchange_strong(expected, true)) return;
+    s_autoAttempted = true;
+    s_lastAutoAttemptMs = now;
+    if (xTaskCreate([](void*) {
+            char message[24];
+            const bool ok = refreshNowImpl(message, sizeof(message), false, false);
+            if (!ok) Serial.printf("[WEATHER] auto update failed: %s\n", message);
+            s_refreshing.store(false);
+            vTaskDelete(nullptr);
+        }, "live_weather", 8192, nullptr, 1, nullptr) != pdPASS) {
+        s_refreshing.store(false);
+        Serial.println("[WEATHER] auto task creation failed");
+    }
 }
 
 bool enabled() {
@@ -54,6 +126,7 @@ bool setEnabled(bool value) {
     if (!s_ready) return false;
     if (s_prefs.putBool("enabled", value) == 0) return false;
     s_enabled = value;
+    if (s_enabled) s_autoAttempted = false;
     if (!s_enabled) {
         Weather::clearLiveCondition();
     } else if (s_hasSnapshot) {
@@ -62,12 +135,25 @@ bool setEnabled(bool value) {
     return true;
 }
 
+uint16_t refreshIntervalMinutes() {
+    return s_refreshInterval;
+}
+
+bool setRefreshIntervalMinutes(uint16_t minutes) {
+    if (!s_ready || minutes < 5 || minutes > 120 || minutes % 5 != 0)
+        return false;
+    if (s_prefs.putUShort("interval", minutes) == 0) return false;
+    s_refreshInterval = minutes;
+    s_autoAttempted = false;
+    return true;
+}
+
 const char* city() {
     return s_city;
 }
 
 bool setCity(const char* value) {
-    if (!s_ready || !value) return false;
+    if (!s_ready || !value || s_refreshing.load()) return false;
     const size_t length = strlen(value);
     if (length >= sizeof(s_city)) return false;
     for (size_t i = 0; i < length; i++) {
@@ -80,7 +166,11 @@ bool setCity(const char* value) {
     }
     memcpy(s_city, value, length + 1);
     s_hasSnapshot = false;
+    s_autoAttempted = false;
     snprintf(s_summary, sizeof(s_summary), "%s", "NO DATA");
+    portENTER_CRITICAL(&s_pendingMux);
+    s_pendingReady = false;
+    portEXIT_CRITICAL(&s_pendingMux);
     Weather::clearLiveCondition();
     return true;
 }
@@ -90,7 +180,7 @@ const char* summary() {
 }
 
 static void appendEncodedCity(String& url) {
-    static const char HEX[] = "0123456789ABCDEF";
+    static const char HEX_DIGITS[] = "0123456789ABCDEF";
     for (const unsigned char* p = (const unsigned char*)s_city; *p; ++p) {
         const unsigned char c = *p;
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
@@ -100,8 +190,8 @@ static void appendEncodedCity(String& url) {
             url += "%20";
         } else {
             url += '%';
-            url += HEX[c >> 4];
-            url += HEX[c & 0x0F];
+            url += HEX_DIGITS[c >> 4];
+            url += HEX_DIGITS[c & 0x0F];
         }
     }
 }
@@ -201,13 +291,15 @@ static bool getCurrent(double latitude, double longitude, int& code, float& temp
 }
 
 static bool restoreNetwork() {
+    if (Net::cfg().keepHomeWifi) return Net::setKeepHomeWifi(true);
     if (Net::cfg().mode == Net::Mode::APSTA) {
         return Net::setMode(Net::Mode::APSTA);
     }
     return Net::restoreApRadio();
 }
 
-bool refreshNow(char* message, size_t messageSize) {
+static bool refreshNowImpl(char* message, size_t messageSize,
+                           bool allowConnection, bool publishSnapshot) {
     if (!s_ready) {
         setMessage(message, messageSize, "WEATHER UNAVAILABLE");
         return false;
@@ -234,6 +326,10 @@ bool refreshNow(char* message, size_t messageSize) {
         return false;
     }
 
+    if (!allowConnection && !Net::staLinked()) {
+        setMessage(message, messageSize, "WIFI OFF");
+        return false;
+    }
     const bool manageConnection = !Net::staLinked();
     if (manageConnection && !Net::joinHome(22000)) {
         Net::leaveHome();
@@ -279,16 +375,38 @@ bool refreshNow(char* message, size_t messageSize) {
         return false;
     }
 
-    snprintf(s_summary, sizeof(s_summary), "%s %dC",
+    char summary[sizeof(s_summary)];
+    snprintf(summary, sizeof(summary), "%s %dC",
              condition, (int)lroundf(temperature));
-    s_phase = phase;
-    s_snow = snow;
-    s_hasSnapshot = true;
-    if (s_enabled) Weather::setLiveCondition(s_phase, s_snow);
+    if (publishSnapshot) {
+        applySnapshot(summary, phase, snow);
+    } else {
+        portENTER_CRITICAL(&s_pendingMux);
+        snprintf(s_pendingSummary, sizeof(s_pendingSummary), "%s", summary);
+        s_pendingPhase = phase;
+        s_pendingSnow = snow;
+        s_pendingReady = true;
+        portEXIT_CRITICAL(&s_pendingMux);
+    }
     setMessage(message, messageSize, "WEATHER UPDATED");
     Serial.printf("[WEATHER] city=%s code=%d temp=%.1f condition=%s\n",
                   s_city, code, temperature, condition);
     return true;
+}
+
+bool refreshNow(char* message, size_t messageSize) {
+    bool expected = false;
+    if (!s_refreshing.compare_exchange_strong(expected, true)) {
+        setMessage(message, messageSize, "WEATHER BUSY");
+        return false;
+    }
+    const bool ok = refreshNowImpl(message, messageSize, true, true);
+    s_refreshing.store(false);
+    if (ok) {
+        s_autoAttempted = true;
+        s_lastAutoAttemptMs = millis();
+    }
+    return ok;
 }
 
 }  // namespace LiveWeather

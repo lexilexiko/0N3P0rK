@@ -19,6 +19,7 @@ static bool s_napt = false;
 
 static const char* NVS_NS = "pork";
 static const char* KEY_MODE     = "mode";
+static const char* KEY_KEEP_WIFI = "keepwifi";
 static const char* KEY_AP_SSID  = "apssid";
 static const char* KEY_AP_PASS  = "appass";
 static const char* KEY_AP_CH    = "apch";
@@ -81,6 +82,7 @@ static Mode modeFromInt(int32_t v) {
 void loadDefaults() {
     memset(&s_cfg, 0, sizeof(s_cfg));
     s_cfg.mode = Mode::AP;
+    s_cfg.keepHomeWifi = true;
     strncpy(s_cfg.apSsid, AP_SSID_IDLE, sizeof(s_cfg.apSsid) - 1);
     strncpy(s_cfg.apPass, AP_PASS_DEFAULT, sizeof(s_cfg.apPass) - 1);
     s_cfg.apChannel = 6;
@@ -93,8 +95,11 @@ static void loadFromNvs() {
         return;
     }
     int32_t mode = (int32_t)Mode::AP;
+    uint8_t keepWifi = 1;
     nvsGetI32(h, KEY_MODE, &mode, (int32_t)Mode::AP);
+    nvsGetU8(h, KEY_KEEP_WIFI, &keepWifi, 1);
     s_cfg.mode = modeFromInt(mode);
+    s_cfg.keepHomeWifi = keepWifi != 0;
     nvsGetStr(h, KEY_AP_SSID, s_cfg.apSsid, sizeof(s_cfg.apSsid), AP_SSID_IDLE);
     nvsGetStr(h, KEY_AP_PASS, s_cfg.apPass, sizeof(s_cfg.apPass), "");
     nvsGetU8(h, KEY_AP_CH, &s_cfg.apChannel, 6);
@@ -129,6 +134,7 @@ void save() {
         return;
     }
     nvs_set_i32(h, KEY_MODE, (int32_t)s_cfg.mode);
+    nvs_set_u8(h, KEY_KEEP_WIFI, s_cfg.keepHomeWifi ? 1 : 0);
     nvs_set_str(h, KEY_AP_SSID, s_cfg.apSsid);
     nvs_set_str(h, KEY_AP_PASS, s_cfg.apPass);
     nvs_set_u8(h, KEY_AP_CH, s_cfg.apChannel);
@@ -208,9 +214,20 @@ static void applyMode() {
     startMdns();
 }
 
+static bool startPersistentHome() {
+    if (!hasStaCreds()) return false;
+    WiFi.persistent(false);
+    WiFi.setAutoReconnect(true);
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);
+    WiFi.begin(s_cfg.staSsid, s_cfg.staPass);
+    Serial.printf("[NET] persistent home WiFi joining %s\n", s_cfg.staSsid);
+    return true;
+}
+
 void begin() {
     loadFromNvs();
-    // No web AP. Keep the driver from the boot fence; do not start SoftAP.
+    if (s_cfg.keepHomeWifi && hasStaCreds()) startPersistentHome();
     refreshStatus();
 }
 
@@ -266,7 +283,17 @@ bool setSta(const char* ssid, const char* pass) {
         s_cfg.staPass[0] = '\0';
     }
     save();
-    if (s_cfg.mode == Mode::APSTA) applyMode();
+    if (s_cfg.keepHomeWifi) startPersistentHome();
+    else if (s_cfg.mode == Mode::APSTA) applyMode();
+    return true;
+}
+
+bool setKeepHomeWifi(bool enabled) {
+    if (enabled && !hasStaCreds()) return false;
+    s_cfg.keepHomeWifi = enabled;
+    save();
+    if (enabled) return startPersistentHome();
+    leaveHome();
     return true;
 }
 

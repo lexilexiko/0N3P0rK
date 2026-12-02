@@ -32,6 +32,7 @@ struct Status {
 
 struct Cfg {
     Mode mode;
+    bool keepHomeWifi;
     char apSsid[33];
     char apPass[65];
     uint8_t apChannel;
@@ -55,6 +56,7 @@ Status status();
 bool setMode(Mode m);
 bool setAp(const char* ssid, const char* pass, uint8_t channel);
 bool setSta(const char* ssid, const char* pass);
+bool setKeepHomeWifi(bool enabled);
 void clearSta();
 bool hasStaCreds();
 bool staLinked();   // STA associated (STA or APSTA)

@@ -20,6 +20,8 @@ enum class AppMode : uint8_t {
     XFER,
     BADUSB,
     MP3,
+    RADIO,
+    CALENDAR,
     TASKS,
     INSPECTOR,
     DESK,

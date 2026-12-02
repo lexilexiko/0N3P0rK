@@ -15,10 +15,13 @@
 #include "../modes/usbsd.h"
 #include "../modes/xfer.h"
 #include "../modes/mp3player.h"
+#include "../modes/internet_radio.h"
 #include "../modes/deskview.h"
 #include "../modes/gpspig.h"
 #include "../modes/mesh_pig.h"
+#include "../piglet/live_weather.h"
 #include "../core/config.h"
+#include "../net/ap_sta.h"
 #include "../storage/littlefs_ops.h"
 #include "../sync/pwncrack.h"
 #include "../sync/wpasec.h"
@@ -31,7 +34,7 @@ namespace TaskManager {
 namespace {
 
 enum Row : uint8_t {
-    RADIO, WIFI, BLE, IR, EVILPIG, PIGPASS, SPECTRUM, USBSD, FILEMGR, XFER,
+    RADIO, WIFI, LIVE_WEATHER, STREAM, BLE, IR, EVILPIG, PIGPASS, SPECTRUM, USBSD, FILEMGR, XFER,
     BADUSB, WPA_SYNC, PWN_SYNC, LOOT, MP3, INSPECTOR, DESK, GPS, MESH, STOP_ALL, ROW_COUNT
 };
 
@@ -50,7 +53,7 @@ bool s_sdAvailable = false;
 
 const char* rowName(Row row) {
     static const char* const names[] = {
-        "RADIO", "WIFI", "BLE", "IR", "EVILPIG", "PIGPASS", "SPECTRUM",
+        "RADIO", "WIFI", "LIVE WX", "STREAM", "BLE", "IR", "EVILPIG", "PIGPASS", "SPECTRUM",
         "USB SD", "FILES", "XFER", "BADUSB", "WPA-SEC", "PWNCRACK",
         "LOOT", "MP3", "INSPECT", "DESK", "GPS", "MESH", "STOP ALL"
     };
@@ -62,6 +65,8 @@ bool rowActive(Row row) {
         case STOP_ALL: return false;
         case RADIO: return Cap::isRunning();
         case WIFI: return WiFi.getMode() != WIFI_OFF;
+        case LIVE_WEATHER: return LiveWeather::enabled();
+        case STREAM: return InternetRadioMode::isPlaying();
         case BLE: return BlePigMode::isRunning();
         case IR: return IrPortMode::isRunning();
         case EVILPIG: return EvilPigMode::isRunning();
@@ -138,6 +143,12 @@ void rowInfo(Row row, char* out, size_t n) {
             else snprintf(out, n, "ON");
             break;
         }
+        case LIVE_WEATHER:
+            snprintf(out, n, "%s", LiveWeather::summary());
+            break;
+        case STREAM:
+            snprintf(out, n, "%s", InternetRadioMode::statusText());
+            break;
         case BLE:
             snprintf(out, n, "BURSTS %lu", (unsigned long)BlePigMode::getBursts());
             break;
@@ -197,9 +208,10 @@ void stopRow(Row row) {
     switch (row) {
         case RADIO: Cap::stop(); break;
         case WIFI:
-            WiFi.disconnect(true, false);
-            WiFi.mode(WIFI_OFF);
+            Net::leaveHome();
             break;
+        case LIVE_WEATHER: LiveWeather::setEnabled(false); break;
+        case STREAM: InternetRadioMode::stopStream(); break;
         case BLE: if (BlePigMode::isRunning()) BlePigMode::stop(); break;
         case IR: if (IrPortMode::isRunning()) IrPortMode::stop(); break;
         case EVILPIG: if (EvilPigMode::isRunning()) EvilPigMode::stop(); break;
@@ -226,6 +238,8 @@ void stopRow(Row row) {
             break;
         case STOP_ALL:
             Cap::stop();
+            LiveWeather::setEnabled(false);
+            InternetRadioMode::stopStream();
             if (BlePigMode::isRunning()) BlePigMode::stop();
             if (IrPortMode::isRunning()) IrPortMode::stop();
             if (EvilPigMode::isRunning()) EvilPigMode::stop();
@@ -246,8 +260,7 @@ void stopRow(Row row) {
             }
             if (LootMenu::isActive()) LootMenu::hide();
             if (!networkSyncActive()) {
-                WiFi.disconnect(true, false);
-                WiFi.mode(WIFI_OFF);
+                Net::leaveHome();
             }
             break;
         case ROW_COUNT:

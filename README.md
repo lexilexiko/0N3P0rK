@@ -35,12 +35,13 @@ Secret menu codes are **not** listed here (keep them private).
 13. [XFER file transfer](#xfer-file-transfer)
 14. [FILES — SD File Manager](#files--sd-file-manager)
 15. [Music (MP3 player)](#music-mp3-player)
-16. [InspectorPig](#inspectorpig-inspect)
-17. [PigPass](#pigpass)
-18. [SD layout](#sd-layout)
-19. [Web site](#web-site)
-20. [Version history](#version-history)
-21. [Legal & credits](#legal--credits)
+16. [Internet radio & calendar](#internet-radio--calendar)
+17. [InspectorPig](#inspectorpig-inspect)
+18. [PigPass](#pigpass)
+19. [SD layout](#sd-layout)
+20. [Web site](#web-site)
+21. [Version history](#version-history)
+22. [Legal & credits](#legal--credits)
 
 ---
 
@@ -201,13 +202,37 @@ RETRO / NOIR / CITY. Ants appear outside winter and RETRO.
 
 ### Live weather
 
-Open **SET → PIG → EFFECTS → LIVE WX**. Keep the existing **WEATHER** layer on,
-enable **LIVE WX**, enter a city using Latin letters, then select **UPDATE**.
-The device needs saved home Wi‑Fi
-credentials (**SET → CONNECT**). Current rain, snow, cloud, and storm
-conditions are fetched from Open-Meteo; snow temporarily switches the scene to
-winter visuals. Updates are manual, so the Wi‑Fi radio is not started in the
-background. **NOW** shows the last fetched condition and temperature.
+Open **SET → SETUP**. Enable **LIVE WX**, enter a city using Latin letters, and
+choose **EVERY MIN** (5–120 minutes in 5-minute steps; default 30). Select
+**UPDATE** for an immediate fetch. Current rain, snow, clouds, and storms come
+from Open-Meteo; snow temporarily switches the scene to winter visuals. Keep
+the existing **PIG → EFFECTS → WEATHER** layer enabled to draw precipitation.
+
+The saved home Wi‑Fi connection is kept on by default when credentials exist.
+Use **HOME WIFI** to opt out or **WIFI SET** to choose/change the network.
+Automatic weather refresh runs in a background task only when LIVE WX, a city,
+and home Wi‑Fi are available; it waits while capture is active or memory is
+low. **TASKS → WIFI** turns the radio off for the current boot, and **TASKS →
+LIVE WX** disables weather updates. The farm-only bottom bar shows Wi‑Fi state
+and the latest condition/temperature; other full-screen views keep their own
+status bar.
+
+### Internet radio & calendar
+
+Both features are under **SET → SETUP**:
+
+- **RADIO** streams one of six preset stations through the Cardputer speaker.
+  Connect to home Wi‑Fi first. Use `[` / `]` to change station, `SPACE` to
+  play/stop, `-` / `=` to adjust volume, and `ESC` to leave. Playback uses the
+  Cardputer speaker/I²S path; it does not use the CYD board's DAC pin.
+- **CALENDAR** shows the current month, selected date, time, and fixed Russian
+  public holidays. It requests network time when home Wi‑Fi is connected.
+  Configure the UTC offset under **SET → GPS → TIMEZONE**. Use `[` / `]` for
+  months, `,` / `.` for days, `T` for today, and `ESC` to leave. No alarm
+  feature is included. The timezone is a fixed UTC offset; daylight-saving
+  changes are not applied automatically.
+
+**TASKS → STREAM** stops active internet radio playback.
 
 ### Living underground
 
