@@ -62,7 +62,7 @@ public:
     static void resetJumpTuning();
 
     // Event reaction animations
-    static void perkUp();       // Ears pop up + quick upward bounce (new network)
+    static void perkUp();       // Ears pop up + quick upward bounce (autonomous life reaction)
     static void flinch();       // Duck down + horizontal jitter (error/heap critical)
     static void spin();         // Rapid direction flips (level-up celebration)
     static void pawScratch();   // Small X oscillation (bored)

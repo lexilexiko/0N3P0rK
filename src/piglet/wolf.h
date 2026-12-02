@@ -12,6 +12,7 @@ void init();
 void update();
 void draw(M5Canvas& canvas);
 void reset();
+void scroll(int16_t dx);
 
 // Force a visit (ANIM TEST / fruit-run spawns)
 void spawnNow();

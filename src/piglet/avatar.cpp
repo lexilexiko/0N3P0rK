@@ -122,7 +122,7 @@ static void finishJump(uint32_t now, int currentX, bool remainedStationary) {
     const uint8_t intensity = (uint8_t)(1 + stationaryJumpChain);
     if (!Display::isShaking() ||
         Display::getShakeIntensity() <= intensity) {
-        Display::triggerScreenShake(intensity, 140);
+        Display::triggerScreenShake(intensity, 180 + stationaryJumpChain * 25);
     }
 }
 
@@ -1073,7 +1073,7 @@ void Avatar::sniff() {
 }
 
 void Avatar::cuteJump() {
-    if (isControlLocked()) return;
+    if (isControlLocked() || jumpActive || attackHopActive || spinActive || perkUpActive) return;
     // Crouch → spring (higher hop). SFX on takeoff after crouch is handled in draw.
     s_sitting = false;
     s_digging = false;
@@ -1156,7 +1156,11 @@ bool Avatar::isAttackHopping() {
 }
 
 void Avatar::perkUp() {
-    if (attackHopActive || spinActive) return;  // Don't interrupt bigger animations
+    if (isControlLocked() || attackHopActive || spinActive || jumpActive ||
+        perkUpActive || flinchActive || pawScratchActive || transitioning ||
+        s_sitting || s_playDead || s_hiding || s_digging ||
+        s_sitBlend != 0 || s_deadBlend != 0) return;
+    // A life reaction, independent of the removed network tools.
     perkUpActive = true;
     perkUpStart = millis();
 }
@@ -1263,6 +1267,12 @@ void Avatar::updateAndDrawSparkles(M5Canvas& canvas) {
 }
 
 void Avatar::draw(M5Canvas& canvas) {
+    // Duels must keep updating and drawing even while the farm is parked.
+    if (CardsTable::isActive()) {
+        CardsTable::update();
+        if (CardsTable::isActive()) CardsTable::drawActive(canvas);
+        return;
+    }
     // Parked during heavy ops — don't burn CPU on trees/wolf/ambient drops
     if (s_sceneSuspendDepth > 0) {
         canvas.fillSprite(getBGColor());
@@ -1382,10 +1392,29 @@ void Avatar::draw(M5Canvas& canvas) {
     // Excited pig looks around more, sad pig stares
     // NOTE: Reduced mood effect (was /150, now /300) to prevent frantic movement at high happiness
     float flipMod = 1.0f - (moodIntensity / 300.0f);  // ~0.66 to ~1.33
-    uint32_t minWalk = (uint32_t)(12000 * flipMod);   // stroll every ~12-28s
-    uint32_t maxWalk = (uint32_t)(28000 * flipMod);
+    uint32_t minWalk = (uint32_t)(3000 * flipMod);    // lively strolls with brief natural pauses
+    uint32_t maxWalk = (uint32_t)(7500 * flipMod);
     uint32_t minLook = (uint32_t)(3000 * flipMod);
     uint32_t maxLook = (uint32_t)(9000 * flipMod);
+
+    // Autonomous hops also work while strolling; never override a manual pose.
+    static uint32_t nextLifeHop = 0;
+    static uint8_t lifeHopCycle = 0;
+    if (!nextLifeHop) nextLifeHop = now + random(4000, 8500);
+    if ((int32_t)(now - nextLifeHop) >= 0) {
+        if (!s_sitting && !s_playDead && !s_hiding && !s_digging &&
+            !attackHopActive && !jumpActive && !spinActive && !perkUpActive &&
+            !flinchActive && !pawScratchActive && !transitioning &&
+            s_sitBlend == 0 && s_deadBlend == 0 && !isControlLocked() &&
+            (!s_manualWalk || s_strollDir != 0)) {
+            // Every third spontaneous hop uses the original ears-up bounce.
+            // No XP or saved progress is changed by either animation.
+            if (lifeHopCycle == 0) perkUp();
+            else cuteJump();
+            lifeHopCycle = (lifeHopCycle + 1) % 3;
+        }
+        nextLifeHop = now + random(4500, 10500);
+    }
 
     // === STROLL: walk across the scene so the world actually scrolls ===
     if (s_strollDir != 0 && !s_sitting && !s_playDead && !s_hiding &&
@@ -1405,7 +1434,7 @@ void Avatar::draw(M5Canvas& canvas) {
 
     // === ORGANIC RANDOM BEHAVIORS (OnePork idle) ===
     if (!s_strollDir && !transitioning && !grassMoving && !pendingGrassStart &&
-        !attackHopActive &&
+        !attackHopActive && !perkUpActive && !spinActive &&
         !s_sitting && !s_playDead && s_sitBlend < 32 && s_deadBlend < 32 &&
         !s_manualWalk) {
 
@@ -1460,7 +1489,7 @@ void Avatar::draw(M5Canvas& canvas) {
             } else {
                 s_strollDir = (walkRoll < 56) ? (onRightSide ? -1 : 1)
                                               : ((random(0, 2) == 0) ? -1 : 1);
-                s_strollUntil = now + (uint32_t)random(2800, 7500);
+                s_strollUntil = now + (uint32_t)random(4500, 9500);
                 lastFlipTime = now;
                 flipInterval = random(minWalk, maxWalk);
             }
@@ -1566,7 +1595,7 @@ void Avatar::drawFrame(M5Canvas& canvas, bool blink, bool faceRight, bool sniff)
         canvas.fillSprite(getBGColor());
     }
     if (SceneLayers::weather) {
-        Weather::drawClouds(canvas, getDrawColor());
+        Weather::drawClouds(canvas, COLOR_FG); // Behind terrain, trees and pig.
     }
     if (SceneLayers::seasonFx) {
         SeasonalFx::drawBackdrop(canvas);  // spring bolts sit in the sky
@@ -1817,7 +1846,7 @@ void Avatar::drawFrame(M5Canvas& canvas, bool blink, bool faceRight, bool sniff)
 
     // Feet on ground (RatOs-style origin). startX is left anchor of pig zone.
     int feetX = startX + 14 * PX;
-    int feetY = 106 + shakeY;
+    int feetY = 103 + shakeY;
 
     if (s_manualWalk && millis() > s_manualWalkUntil) s_manualWalk = false;
     s_walkKick = (grassMoving || transitioning || attackHopActive || s_manualWalk) &&
@@ -2304,18 +2333,7 @@ void Avatar::onWolfBitten() {
     s_sitAfterWalk = false;
     s_strollDir = 0;
     SFX::play(SFX::OINK_GRUNT);
-    // 0 hearts: this bite (and every later one) eats handshake loot.
-    if (Mood::getHearts() <= 0 && Config::isSDAvailable() &&
-        Config::personality().wolfEatLoot) {
-        uint8_t n = 1 + (uint8_t)(esp_random() % 3);
-        uint8_t ate = Storage::eatRandomLoot(n);
-        if (ate) {
-            char msg[28];
-            snprintf(msg, sizeof(msg), "WOLF ATE %u FILE%s",
-                     (unsigned)ate, ate == 1 ? "" : "S");
-            Display::showToast(msg, 2200);
-        }
-    }
+
 }
 
 bool Avatar::isControlLocked() {
