@@ -65,11 +65,7 @@ static const char* const H_PIG[] = {
 };
 static const char* const H_SET[] = {
     "SYSTEM RADIO BLE GPS KEYS.",
-    "NETWORK, WEATHER AND FIRMWARE."
-};
-static const char* const H_SETUP[] = {
-    "HOME WIFI AND LIVE WEATHER.",
-    "SET CITY AND AUTO UPDATE INTERVAL."
+    "EACH PAGE ITS OWN KNOBS."
 };
 static const char* const H_TASKS[] = {
     "STOP UNUSED RADIO AND SERVICES.",
@@ -221,7 +217,6 @@ static const Item G_ATTACK[] = {
 };
 static const Item G_SET[] = {
     {"[]", "SYSTEM",  14, H_SYS,    2},
-    {"**", "SETUP",   33, H_SETUP,  2},
     {"::", "STATUS",  19, H_STAT,   2},
     {"))", "RADIO",   11, H_RADIO,  2},
     {"BT", "BLE",     12, H_BLESET, 2},
@@ -267,7 +262,7 @@ static const Item* groupItems(GroupId g) {
 
 static uint8_t groupSize(GroupId g) {
     if (g == GroupId::ATTACK) return 8;
-    if (g == GroupId::SET) return 9;
+    if (g == GroupId::SET) return 8;
     if (g == GroupId::CONNECT) return 7;
     return 0;
 }
@@ -384,10 +379,6 @@ static void doAction(uint8_t id) {
             break;
         case 31:
             SettingsMenu::show(SettingsPage::MESH);
-            App::setMode(AppMode::TUNE);
-            break;
-        case 33:
-            SettingsMenu::show(SettingsPage::WEATHER);
             App::setMode(AppMode::TUNE);
             break;
         case 23:

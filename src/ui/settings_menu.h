@@ -18,8 +18,7 @@ enum class SettingsPage : uint8_t {
     SCENE_EFFECTS = 10,
     SCENE_OTHER = 11,
     GPS = 12,
-    MESH = 13,
-    WEATHER = 14
+    MESH = 13
 };
 
 namespace SettingsMenu {

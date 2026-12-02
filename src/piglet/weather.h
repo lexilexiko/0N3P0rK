@@ -26,8 +26,6 @@ void setMoodLevel(int momentum);  // -100 to 100
 // Manual overrides (for testing or special events)
 void setRaining(bool active);
 void triggerThunderStorm();
-void setLiveCondition(Phase phase, bool snow);
-void clearLiveCondition();
 
 // === ANIMATION UPDATES ===
 void update();

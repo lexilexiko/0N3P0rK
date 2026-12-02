@@ -4,22 +4,6 @@
 
 Chronological release notes. Historical version labels are retained as recorded.
 
-### Unreleased
-
-- Added a **SET → SETUP** page for home Wi-Fi, live weather, radio, and calendar.
-- Added a saved home-Wi-Fi keep-connected toggle; when enabled, the device
-  reconnects to stored credentials at startup.
-- Added background Open-Meteo refresh for a selected city, with a configurable
-  5–120 minute interval (5-minute steps, default 30) and manual update.
-- Current rain, snow, clouds, and storms can drive the farm weather; snow
-  temporarily applies winter visuals.
-- Added a farm-only Wi-Fi/weather status strip and **TASKS** controls for
-  Wi-Fi, live weather, and active radio streaming.
-- Added six-station internet radio with MP3 decoding and Cardputer speaker
-  output, plus station, play/stop, and volume controls.
-- Added a network-time calendar with month/day navigation, fixed Russian
-  holidays, and the existing GPS timezone offset; no alarm is included.
-
 ## Version history
 
 Approximate product line from early Methodik / handshake-first builds to current.  

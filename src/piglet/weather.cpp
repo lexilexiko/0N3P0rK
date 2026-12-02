@@ -65,12 +65,6 @@ static Phase weatherPhase = Phase::CLEAR;
 static uint32_t phaseStartMs = 0;
 static uint32_t phaseDurationMs = 45000;
 static int currentMood = 50;
-static bool liveConditionActive = false;
-static bool liveSnowActive = false;
-static Season seasonBeforeLiveSnow = Season::SUMMER;
-static uint32_t seasonStartBeforeLiveSnow = 0;
-static uint8_t seasonModeBeforeLiveSnow = 255;
-static Phase liveConditionPhase = Phase::CLEAR;
 
 // === THUNDER STATE ===
 static bool thunderFlashing = false;
@@ -478,12 +472,6 @@ static bool seasonIsSpring() { return activeSeason == Season::SPRING; }
 static bool seasonIsSummer() { return activeSeason == Season::SUMMER; }
 static bool seasonIsAutumn() { return activeSeason == Season::AUTUMN; }
 static bool seasonIsRetro()  { return activeSeason == Season::RETRO; }
-static bool precipitationIsSnow() {
-    return liveConditionActive ? liveSnowActive : (seasonIsWinter() || seasonIsRetro());
-}
-static int precipitationDropCount() {
-    return precipitationIsSnow() ? SNOW_FLAKE_COUNT : RAIN_DROP_COUNT;
-}
 
 Season getActiveSeason() { return activeSeason; }
 
@@ -598,11 +586,10 @@ static void updateSeasonCycle(uint32_t now) {
 
 void setRaining(bool active) {
     if (active && !rainActive) {
-        const bool snow = precipitationIsSnow();
-        int n = precipitationDropCount();
+        int n = (seasonIsWinter() || seasonIsRetro()) ? SNOW_FLAKE_COUNT : RAIN_DROP_COUNT;
         for (int i = 0; i < n; i++) {
             rainDrops[i].x = (float)random(0, DISPLAY_W);
-            if (snow) {
+            if (seasonIsWinter() || seasonIsRetro()) {
                 rainDrops[i].speed = random(1, 3);
                 rainDrops[i].len = (uint8_t)random(1, 3);  // 1=tiny, 2=small cross / pixel size
                 // Spread full height so first frame already snows from the bar
@@ -624,55 +611,6 @@ void setRaining(bool active) {
         lastThunderStorm = millis();
     }
     rainActive = active;
-}
-
-void setLiveCondition(Phase phase, bool snow) {
-    const uint32_t now = millis();
-    if (rainActive && precipitationIsSnow() != snow) setRaining(false);
-    if (snow && !liveSnowActive) {
-        seasonBeforeLiveSnow = activeSeason;
-        seasonStartBeforeLiveSnow = seasonStartedMs;
-        seasonModeBeforeLiveSnow = Config::personality().seasonMode;
-        activeSeason = Season::WINTER;
-        seasonStartedMs = now;
-    } else if (!snow && liveSnowActive) {
-        if (Config::personality().seasonMode == seasonModeBeforeLiveSnow) {
-            activeSeason = seasonBeforeLiveSnow;
-            seasonStartedMs = seasonStartBeforeLiveSnow;
-            lastSeasonModeCfg = seasonModeBeforeLiveSnow;
-        } else {
-            lastSeasonModeCfg = 255;
-        }
-    }
-    liveConditionActive = true;
-    liveSnowActive = snow;
-    liveConditionPhase = phase;
-    weatherPhase = phase;
-    phaseStartMs = now;
-    setRaining(phase == Phase::RAIN || phase == Phase::STORM);
-    if (phase == Phase::STORM && seasonIsSpring()) {
-        triggerThunderStorm();
-    } else if (phase != Phase::STORM) {
-        thunderFlashing = false;
-        thunderFlashState = 0;
-        thunderFlashesRemaining = 0;
-    }
-}
-
-void clearLiveCondition() {
-    if (!liveConditionActive) return;
-    if (liveSnowActive &&
-        Config::personality().seasonMode == seasonModeBeforeLiveSnow) {
-        activeSeason = seasonBeforeLiveSnow;
-        seasonStartedMs = seasonStartBeforeLiveSnow;
-        lastSeasonModeCfg = seasonModeBeforeLiveSnow;
-    } else if (liveSnowActive) {
-        lastSeasonModeCfg = 255;
-    }
-    liveConditionActive = false;
-    liveSnowActive = false;
-    setRaining(false);
-    phaseStartMs = 0;
 }
 
 void triggerThunderStorm() {
@@ -815,20 +753,10 @@ static void updateWind(uint32_t now);
 void update() {
     uint32_t now = millis();
 
-    if (liveConditionActive && liveSnowActive) {
-        activeSeason = Season::WINTER;
-    } else {
-        updateSeasonCycle(now);
-    }
+    updateSeasonCycle(now);
 
-    if (liveConditionActive) {
-        weatherPhase = liveConditionPhase;
-        setRaining(liveConditionPhase == Phase::RAIN ||
-                   liveConditionPhase == Phase::STORM);
-    } else {
-        // Living weather cycle first (sets rainActive / storm)
-        updateWeatherCycle(now);
-    }
+    // Living weather cycle first (sets rainActive / storm)
+    updateWeatherCycle(now);
 
     updateClouds(now);
 
@@ -922,15 +850,14 @@ static void updateClouds(uint32_t now) {
 }
 
 static void updateRain(uint32_t now) {
-    const bool snow = precipitationIsSnow();
     // Snow / retro pixels tick a bit slower for soft fall
-    uint16_t tickMs = snow ? 36 : RAIN_SPEED_MS;
+    uint16_t tickMs = (seasonIsWinter() || seasonIsRetro()) ? 36 : RAIN_SPEED_MS;
     if (now - lastRainUpdate < tickMs) return;
     lastRainUpdate = now;
 
     float horizontalDrift = 0.0f;
     if (Avatar::isGrassMoving()) {
-        if (snow) {
+        if (seasonIsWinter() || seasonIsRetro()) {
             // Soft parallax only — old formula used grassSpeed ms and turned
             // fast SCROLL SPD into a full blizzard while walking
             horizontalDrift = Avatar::isGrassDirectionRight() ? -0.7f : 0.7f;
@@ -949,15 +876,15 @@ static void updateRain(uint32_t now) {
             }
         }
     }
-    if (snow) {
+    if (seasonIsWinter() || seasonIsRetro()) {
         // Gentle flutter, not storm
         horizontalDrift += (float)(random(0, 3) - 1) * 0.25f;
     }
 
-    int n = precipitationDropCount();
+    int n = (seasonIsWinter() || seasonIsRetro()) ? SNOW_FLAKE_COUNT : RAIN_DROP_COUNT;
     for (int i = 0; i < n; i++) {
         float fall = (float)rainDrops[i].speed;
-        if (snow) fall = 0.5f + (float)rainDrops[i].speed * 0.55f;
+        if (seasonIsWinter() || seasonIsRetro()) fall = 0.5f + (float)rainDrops[i].speed * 0.55f;
         rainDrops[i].y += fall;
         rainDrops[i].x += horizontalDrift;
 
@@ -966,10 +893,10 @@ static void updateRain(uint32_t now) {
 
         if (rainDrops[i].y >= 103.0f) {
             // Winter/retro: re-enter from the very top of the scene (under top bar)
-            rainDrops[i].y = snow ? (float)random(0, 8)
+            rainDrops[i].y = (seasonIsWinter() || seasonIsRetro()) ? (float)random(0, 8)
                                               : (float)random(8, 24);
             rainDrops[i].x = (float)random(0, DISPLAY_W);
-            if (snow) {
+            if (seasonIsWinter() || seasonIsRetro()) {
                 rainDrops[i].speed = random(1, 3);
                 rainDrops[i].len = (uint8_t)random(1, 3);
             } else if (seasonIsSummer()) {
@@ -1135,8 +1062,7 @@ bool isRaining() {
 
 bool isSnowing() {
     if (activeSeason == Season::DESERT) return false;
-    const bool snow = liveConditionActive ? liveSnowActive : seasonIsWinter();
-    return rainActive && snow;
+    return rainActive && seasonIsWinter();
 }
 
 bool isStorming() {
@@ -1342,7 +1268,7 @@ void draw(M5Canvas& canvas, uint16_t colorFG, uint16_t colorBG) {
             const uint16_t PX_LO = flash ? 0xFFFF : 0x8410;  // mid gray
             const uint16_t PX_HI = flash ? 0xFFFF : 0xC618;  // light gray
             const uint16_t PX_WH = 0xFFFF;
-            for (int i = 0; i < precipitationDropCount(); i++) {
+            for (int i = 0; i < SNOW_FLAKE_COUNT; i++) {
                 int16_t rx = ((int16_t)rainDrops[i].x / 3) * 3;  // snap to 3px grid
                 int16_t ry = ((int16_t)rainDrops[i].y / 3) * 3;
                 if (ry < -6 || ry >= 104) continue;
@@ -1354,7 +1280,7 @@ void draw(M5Canvas& canvas, uint16_t colorFG, uint16_t colorBG) {
                 if (ry + 6 < 104)
                     canvas.fillRect(rx + ((i & 1) ? 3 : -3), ry + 6, 2, 2, PX_LO);
             }
-        } else if (precipitationIsSnow()) {
+        } else if (seasonIsWinter()) {
             // Fat-pixel snowflakes (3px blocks, not 1px dust)
             for (int i = 0; i < SNOW_FLAKE_COUNT; i++) {
                 int16_t rx = (int16_t)rainDrops[i].x;

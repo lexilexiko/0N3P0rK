@@ -10,7 +10,6 @@
 #include "../piglet/credits.h"
 #include "../piglet/mood.h"
 #include "../piglet/weather.h"
-#include "../piglet/live_weather.h"
 #include "../piglet/seasonal_fx.h"
 #include "../piglet/wolf.h"
 #include "../piglet/trees.h"
@@ -20,7 +19,6 @@
 #include "../cap/sniffer.h"
 #include "../cap/hc22000.h"
 #include "../cap/packs/pack_ctx.h"
-#include "../net/ap_sta.h"
 #include "loot_menu.h"
 #include "settings_menu.h"
 #include "../modes/evilpig.h"
@@ -34,8 +32,6 @@
 #include "../modes/filemgr.h"
 #include "../modes/inspectorpig.h"
 #include "../modes/mp3player.h"
-#include "../modes/internet_radio.h"
-#include "../modes/calendar.h"
 #include "../modes/deskview.h"
 #include "../modes/gpspig.h"
 #include "../modes/mesh_pig.h"
@@ -855,8 +851,6 @@ void Display::drawBottomBar() {
     char rightName[40];
     rightName[0] = '\0';
     bool capLive = Cap::isRunning();
-    const bool farmWeatherBar =
-        (App::mode() == AppMode::FARM || App::windowHidden()) && !capLive;
 
     if (App::mode() == AppMode::SPECTRUM && SpectrumMode::isRunning()) {
         SpectrumMode::getStatusLine(left, sizeof(left));
@@ -1021,14 +1015,6 @@ void Display::drawBottomBar() {
             case AppMode::MP3:
                 Mp3PlayerMode::getStatusLine(left, sizeof(left));
                 break;
-            case AppMode::RADIO:
-                strncpy(left, "[] STATION  SPACE PLAY/STOP  -/= VOL",
-                        sizeof(left) - 1);
-                break;
-            case AppMode::CALENDAR:
-                strncpy(left, "[] MONTH  , . DAY  T TODAY  ESC BACK",
-                        sizeof(left) - 1);
-                break;
             case AppMode::INSPECTOR:
                 InspectorPig::getStatusLine(left, sizeof(left));
                 break;
@@ -1118,22 +1104,9 @@ void Display::drawBottomBar() {
                             ((gm & 0x04) ? 1 : 0) + ((gm & 0x08) ? 1 : 0);
     const int mBlockW = shownMCount ? shownMCount * 6 + 4 : 28;
     int rightPx = rightName[0] ? ((int)strlen(rightName) * 6 + 6) : 0;
-    const int leftStart = farmWeatherBar ? 64 : 3;
-    int leftMax = DISPLAY_W - 6 - rightPx - (showMx ? mBlockW : 0) - leftStart;
+    int leftMax = DISPLAY_W - 6 - rightPx - mBlockW;
     if (leftMax < 42) leftMax = 42;
-    if (farmWeatherBar) {
-        const uint16_t wifiColor = Net::staLinked() ? 0x07E0 :
-            (WiFi.getMode() != WIFI_OFF ? 0xFEC0 : dimRgb565(TEXT_COL));
-        bottomBar.drawLine(2, 6, 6, 3, wifiColor);
-        bottomBar.drawLine(6, 3, 10, 6, wifiColor);
-        bottomBar.drawLine(4, 8, 6, 6, wifiColor);
-        bottomBar.drawLine(6, 6, 8, 8, wifiColor);
-        bottomBar.fillCircle(6, 10, 1, wifiColor);
-        bottomBar.setTextColor(TEXT_COL);
-        bottomBar.drawString(LiveWeather::enabled() ?
-                             LiveWeather::summary() : "WX OFF", 14, 3);
-    }
-    uiDrawMarquee(bottomBar, left, 2, leftStart, leftMax);
+    uiDrawMarquee(bottomBar, left, 2, 3, leftMax);
     bottomBar.setTextColor(TEXT_COL);
     if (rightName[0]) {
         bottomBar.setTextDatum(top_right);
@@ -1209,8 +1182,6 @@ void Display::update() {
     const bool coverFarm = !hid &&
         (App::mode() == AppMode::SPECTRUM || App::mode() == AppMode::USBSD ||
          App::mode() == AppMode::MP3 ||
-         App::mode() == AppMode::RADIO ||
-         App::mode() == AppMode::CALENDAR ||
          App::mode() == AppMode::PIGPASS ||
          App::mode() == AppMode::INSPECTOR ||
          App::mode() == AppMode::DESK ||
@@ -1230,8 +1201,6 @@ void Display::update() {
         else if (App::mode() == AppMode::XFER) XferMode::draw(mainCanvas);
         else if (App::mode() == AppMode::BADUSB) BadUsbMode::draw(mainCanvas);
         else if (App::mode() == AppMode::MP3) Mp3PlayerMode::draw(mainCanvas);
-        else if (App::mode() == AppMode::RADIO) InternetRadioMode::draw(mainCanvas);
-        else if (App::mode() == AppMode::CALENDAR) CalendarMode::draw(mainCanvas);
         else if (App::mode() == AppMode::INSPECTOR) InspectorPig::draw(mainCanvas);
         else if (App::mode() == AppMode::DESK) DeskMode::draw(mainCanvas);
         else if (App::mode() == AppMode::GPS)  GpsMode::draw(mainCanvas);

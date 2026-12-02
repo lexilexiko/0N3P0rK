@@ -16,8 +16,6 @@
 #include "../modes/badusb.h"
 #include "../modes/filemgr.h"
 #include "../modes/mp3player.h"
-#include "../modes/internet_radio.h"
-#include "../modes/calendar.h"
 #include "../modes/inspectorpig.h"
 #include "../modes/deskview.h"
 #include "../modes/gpspig.h"
@@ -29,7 +27,6 @@
 #include "../piglet/mood.h"
 #include "../piglet/wolf.h"
 #include "../piglet/seasonal_fx.h"
-#include "../piglet/live_weather.h"
 #include "../audio/sfx.h"
 #include "../core/config.h"
 #include <M5Cardputer.h>
@@ -56,8 +53,6 @@ bool overlayMode() {
            s_mode == AppMode::USBSD || s_mode == AppMode::FILEMGR || s_mode == AppMode::XFER ||
            s_mode == AppMode::BADUSB ||
            s_mode == AppMode::MP3 ||
-           s_mode == AppMode::RADIO ||
-           s_mode == AppMode::CALENDAR ||
            s_mode == AppMode::INSPECTOR ||
            s_mode == AppMode::TASKS ||
            s_mode == AppMode::PIG ||
@@ -75,7 +70,6 @@ void setWindowHidden(bool hid) {
 
 void begin() {
     s_mode = AppMode::FARM;
-    LiveWeather::begin();
     Menu::begin();
     TaskManager::begin();
     pinMode(0, INPUT_PULLUP);
@@ -106,8 +100,6 @@ const char* modeName() {
         case AppMode::XFER:     return "XFER";
         case AppMode::BADUSB:   return "BADUSB";
         case AppMode::MP3:      return "MP3";
-        case AppMode::RADIO:    return "RADIO";
-        case AppMode::CALENDAR: return "CALENDAR";
         case AppMode::TASKS:    return "TASKS";
         case AppMode::INSPECTOR:return "INSPECT";
         case AppMode::DESK:     return "DESK";
@@ -132,8 +124,6 @@ void setMode(AppMode m) {
     if (s_mode == AppMode::XFER && XferMode::isRunning()) XferMode::stop();
     if (s_mode == AppMode::BADUSB && BadUsbMode::isRunning()) BadUsbMode::stop();
     if (s_mode == AppMode::MP3 && Mp3PlayerMode::isRunning()) Mp3PlayerMode::stop();
-    if (s_mode == AppMode::RADIO && InternetRadioMode::isRunning()) InternetRadioMode::stop();
-    if (s_mode == AppMode::CALENDAR && CalendarMode::isRunning()) CalendarMode::stop();
     if (s_mode == AppMode::INSPECTOR && InspectorPig::isRunning()) InspectorPig::stop();
     if (s_mode == AppMode::TASKS && TaskManager::isRunning()) TaskManager::stop();
     if (s_mode == AppMode::DESK && DeskMode::isRunning()) DeskMode::stop();
@@ -329,7 +319,6 @@ void loop() {
     bool g0 = digitalRead(0) == LOW;
     if (g0 && !s_g0Was) Display::toggleScreenPower();
     s_g0Was = g0;
-    LiveWeather::tick();
     GpsMode::update();
     MeshPig::update();
     if (Display::isScreenForcedOff()) return;
@@ -404,12 +393,6 @@ void loop() {
     } else if (s_mode == AppMode::MP3) {
         Mp3PlayerMode::update();
         if (!Mp3PlayerMode::isRunning()) setMode(AppMode::MENU);
-    } else if (s_mode == AppMode::RADIO) {
-        InternetRadioMode::update();
-        if (!InternetRadioMode::isRunning()) setMode(AppMode::MENU);
-    } else if (s_mode == AppMode::CALENDAR) {
-        CalendarMode::update();
-        if (!CalendarMode::isRunning()) setMode(AppMode::MENU);
     } else if (s_mode == AppMode::INSPECTOR) {
         InspectorPig::update();
         if (!InspectorPig::isRunning()) setMode(AppMode::MENU);
@@ -440,8 +423,7 @@ void loop() {
         s_mode == AppMode::SPECTRUM ||
         s_mode == AppMode::USBSD ||
         s_mode == AppMode::PIG || s_mode == AppMode::TUNE ||
-        s_mode == AppMode::WIFI || s_mode == AppMode::RADIO ||
-        s_mode == AppMode::CALENDAR || s_mode == AppMode::TASKS ||
+        s_mode == AppMode::WIFI || s_mode == AppMode::TASKS ||
         s_mode == AppMode::INSPECTOR ||
         s_mode == AppMode::DESK ||
         s_mode == AppMode::GPS ||
