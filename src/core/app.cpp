@@ -27,6 +27,7 @@
 #include "../piglet/mood.h"
 #include "../piglet/wolf.h"
 #include "../piglet/seasonal_fx.h"
+#include "../piglet/live_weather.h"
 #include "../audio/sfx.h"
 #include "../core/config.h"
 #include <M5Cardputer.h>
@@ -70,6 +71,7 @@ void setWindowHidden(bool hid) {
 
 void begin() {
     s_mode = AppMode::FARM;
+    LiveWeather::begin();
     Menu::begin();
     TaskManager::begin();
     pinMode(0, INPUT_PULLUP);

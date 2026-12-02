@@ -4,6 +4,14 @@
 
 Chronological release notes. Historical version labels are retained as recorded.
 
+### Unreleased
+
+- Added manual city-based live weather via Open-Meteo and home Wi-Fi.
+- Current rain, snow, clouds, and storms can drive the farm weather; snow
+  temporarily applies winter visuals.
+- Added city, live-weather toggle, manual update, and last-condition controls
+  under **PIG → EFFECTS → LIVE WX**.
+
 ## Version history
 
 Approximate product line from early Methodik / handshake-first builds to current.  

@@ -199,6 +199,16 @@ RETRO / NOIR / CITY. Ants appear outside winter and RETRO.
 - **UNDERGROUND** on/off for the animated ant-farm footer
 - **CODE** — private unlock strings (not documented publicly)
 
+### Live weather
+
+Open **SET → PIG → EFFECTS → LIVE WX**. Keep the existing **WEATHER** layer on,
+enable **LIVE WX**, enter a city using Latin letters, then select **UPDATE**.
+The device needs saved home Wi‑Fi
+credentials (**SET → CONNECT**). Current rain, snow, cloud, and storm
+conditions are fetched from Open-Meteo; snow temporarily switches the scene to
+winter visuals. Updates are manual, so the Wi‑Fi radio is not started in the
+background. **NOW** shows the last fetched condition and temperature.
+
 ### Living underground
 
 The bottom bar can show a scrolling underground scene with ants that wander

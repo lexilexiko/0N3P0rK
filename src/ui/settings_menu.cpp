@@ -21,6 +21,7 @@
 #include "../build_info.h"
 #include "../modes/gpspig.h"
 #include "../modes/mesh_pig.h"
+#include "../piglet/live_weather.h"
 #include <M5Cardputer.h>
 #include <WiFi.h>
 #include <string.h>
@@ -67,8 +68,17 @@ static const Item SCENE_EFFECTS[] = {
     {"SEASON FX", Kind::TOGGLE,12, 0, 1, 1},
     {"MOOD",      Kind::TOGGLE,13, 0, 1, 1},
     {"ANIM TEST", Kind::TOGGLE,14, 0, 1, 1},
+    {"LIVE WX",   Kind::ACTION,74, 0, 0, 0},
 };
 static const uint8_t SCENE_EFFECTS_N = sizeof(SCENE_EFFECTS) / sizeof(SCENE_EFFECTS[0]);
+
+static const Item WEATHER[] = {
+    {"LIVE WX", Kind::TOGGLE, 0, 0, 1, 1},
+    {"CITY",    Kind::TEXT,   1, 0, 0, 0},
+    {"UPDATE",  Kind::ACTION, 2, 0, 0, 0},
+    {"NOW",     Kind::ACTION, 3, 0, 0, 0},
+};
+static const uint8_t WEATHER_N = sizeof(WEATHER) / sizeof(WEATHER[0]);
 
 static const Item SCENE_OTHER[] = {
     {"LIFE",      Kind::TOGGLE, 5,  0, 1, 1},
@@ -475,7 +485,7 @@ static bool s_keyWas = false;
 static uint32_t s_openMs = 0;
 static bool s_editing = false;
 static bool s_text = false;
-static int  s_textTarget = -1;  // -1 = personality name, 4 = mesh channel, 5 = mesh shortName
+static int  s_textTarget = -1;  // -1 = personality name, 4..7 = mesh fields, 8 = weather city
 static bool s_bind = false;
 static bool s_resetConfirm = false;
 static SettingsPage s_page = SettingsPage::SCENE;
@@ -515,6 +525,7 @@ static const Item* items(uint8_t* n) {
     if (s_page == SettingsPage::BLE) { *n = BLE_N; return BLE; }
     if (s_page == SettingsPage::GPS)   { *n = GPS_N;        return GPS; }
     if (s_page == SettingsPage::MESH)  { *n = MESH_ITEMS_N; return MESH_ITEMS; }
+    if (s_page == SettingsPage::WEATHER) { *n = WEATHER_N; return WEATHER; }
     if (s_page == SettingsPage::KEYS)  { *n = KEYS_N;       return KEYS; }
     if (s_page == SettingsPage::CONNECT) { *n = 0; return nullptr; }
     if (s_page == SettingsPage::STATUS) { *n = 0; return nullptr; }
@@ -630,6 +641,8 @@ static int getValue(const Item& it) {
     PersonalityConfig& p = Config::personality();
     RadioConfig& r = Config::radio();
     BleConfig& b = Config::ble();
+    if (s_page == SettingsPage::WEATHER)
+        return it.id == 0 && LiveWeather::enabled() ? 1 : 0;
     if (s_page == SettingsPage::FLORA) {
         switch (it.id) {
             case 30: return p.fruitTreeCount;
@@ -754,6 +767,12 @@ static int getValue(const Item& it) {
 
 static void formatValue(const Item& it, char* out, size_t len, bool editing) {
     if (it.kind == Kind::TEXT) {
+        if (s_page == SettingsPage::WEATHER && it.id == 1) {
+            const char* value = s_text ? s_edit :
+                                LiveWeather::city()[0] ? LiveWeather::city() : "NONE";
+            snprintf(out, len, editing || s_text ? ">%s" : "%s", value);
+            return;
+        }
         if (it.id == 16) {
             if (s_text) snprintf(out, len, ">%s", s_edit);
             else snprintf(out, len, XP::allUnlocked() ? "OPEN" : "----");
@@ -775,6 +794,12 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
         }
         if (k >= 'a' && k <= 'z') k = (char)(k - 'a' + 'A');
         snprintf(out, len, "%c", k);
+        return;
+    }
+    if (it.kind == Kind::ACTION && s_page == SettingsPage::WEATHER) {
+        if (it.id == 2) snprintf(out, len, "FETCH");
+        else if (it.id == 3) snprintf(out, len, "%s", LiveWeather::summary());
+        else out[0] = '\0';
         return;
     }
     if (it.kind == Kind::ACTION && s_page == SettingsPage::MESH) {
@@ -925,6 +950,13 @@ static bool setValue(const Item& it, int v) {
     PersonalityConfig& p = Config::personality();
     RadioConfig& r = Config::radio();
     BleConfig& b = Config::ble();
+    if (s_page == SettingsPage::WEATHER && it.id == 0) {
+        if (!LiveWeather::setEnabled(v != 0)) {
+            Display::showToast("WEATHER SAVE FAIL", 1000);
+            return false;
+        }
+        return true;
+    }
     // HS METHOD (RADIO id 7) is the only item whose max grows with the
     // method registry — clamp it explicitly so the rest of the function
     // can keep using a single minV/maxV range.
@@ -1516,6 +1548,23 @@ const char* bottomHint() {
             return "ENT EDIT  ^/v MOVE  ESC BACK";
         return "ENT EDIT  ^/v MOVE  ESC BACK";
     }
+    if (s_page == SettingsPage::WEATHER) {
+        if (s_text) return "TYPE CITY  ENT SAVE  BS ERASE  ESC CANCEL";
+        if (showHelp) {
+            static const char* const H_WEATHER[] = {
+                "TOGGLE APPLYING THE LAST WEATHER UPDATE.",
+                "TYPE A CITY NAME IN LATIN LETTERS.",
+                "FETCH CURRENT WEATHER OVER HOME WIFI.",
+                "CURRENT CONDITION AND TEMPERATURE."
+            };
+            if (s_idx < sizeof(H_WEATHER) / sizeof(H_WEATHER[0]))
+                return H_WEATHER[s_idx];
+        }
+        if (s_idx == 2) return "ENT FETCH  ESC BACK";
+        if (s_idx == 3) return "ENT SHOW STATUS  ESC BACK";
+        if (s_idx == 1) return "ENT TYPE CITY  ESC BACK";
+        return "ENT TOGGLE  ^/v MOVE  ESC BACK";
+    }
     if (s_page == SettingsPage::CONNECT) {
         if (s_conn == ConnPhase::PASS)
             return showHelp ? "TYPE WIFI PASSWORD" : "TYPE  BS ERASE  ENT SAVE  ESC BACK";
@@ -1569,13 +1618,17 @@ const char* bottomHint() {
                 return H_FLORA[s_idx];
         }
         if (it[s_idx].kind == Kind::TOGGLE) return "ENT TOGGLE  ^/v MOVE  ESC BACK";
-        if (it[s_idx].kind == Kind::TEXT)
+        if (it[s_idx].kind == Kind::TEXT) {
+            if (s_page == SettingsPage::WEATHER) return "ENT TYPE CITY  ESC BACK";
             return it[s_idx].id == 16 ? "ENT TYPE CODE  ESC BACK" : "ENT TYPE NAME  ESC BACK";
+        }
         if (it[s_idx].kind == Kind::ACTION) {
             if (s_page == SettingsPage::RADIO && it[s_idx].id == 60)
                 return "ENT OPEN EDITOR  ESC BACK";
             if (s_page == SettingsPage::SCENE && it[s_idx].id >= 71)
                 return "ENT OPEN SECTION  ESC BACK";
+            if (s_page == SettingsPage::SCENE_EFFECTS && it[s_idx].id == 74)
+                return "ENT OPEN WEATHER SETTINGS";
             if (s_page == SettingsPage::SCENE_TREES && it[s_idx].id == 70)
                 return "ENT OPEN FLORA  ESC BACK";
             if (s_page == SettingsPage::GPS && it[s_idx].id == 8)
@@ -1816,6 +1869,17 @@ void update() {
                 s_textTarget = -1;
                 return;
             }
+            if (s_textTarget == 8) {
+                if (!LiveWeather::setCity(s_edit)) {
+                    Display::showToast("CITY SAVE FAIL", 1000);
+                    return;
+                }
+                s_text = false;
+                s_textTarget = -1;
+                SFX::play(SFX::CONFIRM);
+                Display::showToast("CITY SAVED", 900);
+                return;
+            }
             PersonalityConfig& p = Config::personality();
             strncpy(p.name, s_edit, sizeof(p.name) - 1);
             p.name[sizeof(p.name) - 1] = '\0';
@@ -1833,13 +1897,15 @@ void update() {
         }
         if (tick) {
             s_text = false;
+            s_textTarget = -1;
             SFX::play(SFX::BACK_NAV);
             return;
         }
         for (char c : keys.word) {
             if (c < 32 || c >= 127 || c == '`') continue;
             size_t L = strlen(s_edit);
-            if (L + 1 < sizeof(s_edit) && L < 16) {
+            const size_t maxTextLength = s_textTarget == 8 ? 32 : 16;
+            if (L + 1 < sizeof(s_edit) && L < maxTextLength) {
                 s_edit[L] = c;
                 s_edit[L + 1] = '\0';
             }
@@ -1908,7 +1974,8 @@ void update() {
         if (s_page == SettingsPage::FLORA ||
             s_page == SettingsPage::SCENE_TREES ||
             s_page == SettingsPage::SCENE_EFFECTS ||
-            s_page == SettingsPage::SCENE_OTHER) {
+            s_page == SettingsPage::SCENE_OTHER ||
+            s_page == SettingsPage::WEATHER) {
             if (s_page == SettingsPage::FLORA) {
                 s_page = SettingsPage::SCENE_TREES;
                 s_idx = 0;
@@ -1969,6 +2036,8 @@ void update() {
             nextScenePage = SettingsPage::SCENE_EFFECTS;
         else if (s_page == SettingsPage::SCENE && cur.id == 73)
             nextScenePage = SettingsPage::SCENE_OTHER;
+        else if (s_page == SettingsPage::SCENE_EFFECTS && cur.id == 74)
+            nextScenePage = SettingsPage::WEATHER;
         else if (s_page == SettingsPage::SCENE_TREES && cur.id == 70)
             nextScenePage = SettingsPage::FLORA;
         if (nextScenePage != s_page) {
@@ -2009,6 +2078,15 @@ void update() {
             GpsMode::start();
             if (!GpsMode::isRunning()) return;
             App::setMode(AppMode::GPS);
+        } else if (s_page == SettingsPage::WEATHER && cur.id == 2) {
+            char message[24];
+            Display::showToast("WEATHER...", 30000);
+            const bool ok = LiveWeather::refreshNow(message, sizeof(message));
+            Display::showToast(message, ok ? 1400 : 1800);
+            SFX::play(ok ? SFX::CONFIRM : SFX::ERROR);
+        } else if (s_page == SettingsPage::WEATHER && cur.id == 3) {
+            Display::showToast(LiveWeather::summary(), 1200);
+            SFX::play(SFX::MENU_CLICK);
         } else if (s_page == SettingsPage::MESH && cur.id == 6) {
             // Edit custom frequency (MHz as decimal string, e.g. "869.525")
             const MeshConfig& mc = Config::mesh();
@@ -2058,10 +2136,17 @@ void update() {
         return;
     }
     if (cur.kind == Kind::TEXT) {
-        if (cur.id == 16) s_edit[0] = '\0';
-        else {
+        if (s_page == SettingsPage::WEATHER && cur.id == 1) {
+            strncpy(s_edit, LiveWeather::city(), sizeof(s_edit) - 1);
+            s_edit[sizeof(s_edit) - 1] = '\0';
+            s_textTarget = 8;
+        } else if (cur.id == 16) {
+            s_edit[0] = '\0';
+            s_textTarget = -1;
+        } else {
             strncpy(s_edit, Config::personality().name, sizeof(s_edit) - 1);
             s_edit[sizeof(s_edit) - 1] = '\0';
+            s_textTarget = -1;
         }
         s_text = true;
         SFX::play(SFX::MENU_CLICK);
@@ -2241,6 +2326,7 @@ void draw(M5Canvas& canvas) {
     else if (s_page == SettingsPage::BLE) title = "BLE";
     else if (s_page == SettingsPage::GPS) title = "GPS";
     else if (s_page == SettingsPage::MESH) title = "MESH";
+    else if (s_page == SettingsPage::WEATHER) title = "LIVE WEATHER";
     else if (s_page == SettingsPage::KEYS) title = "KEYS";
 
     canvas.setTextDatum(top_center);
