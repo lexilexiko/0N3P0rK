@@ -5,6 +5,7 @@
 #include "props.h"
 #include "cards_table.h"
 #include "friend_pig.h"
+#include "wolf.h"
 #include "weather.h"
 #include "avatar.h"
 #include "../ui/display.h"
@@ -242,6 +243,7 @@ void updateScroll(bool moving, bool directionRight, int steps) {
             Props::scroll(+1);
             CardsTable::scroll(+1);
             FriendPig::scroll(+1);
+            Wolf::scroll(+1);
             if (s_offset >= STRIDE) {
                 s_offset = 0;
                 Blade last = s_blades[BLADE_COUNT - 1];
@@ -261,6 +263,7 @@ void updateScroll(bool moving, bool directionRight, int steps) {
             Props::scroll(-1);
             CardsTable::scroll(-1);
             FriendPig::scroll(-1);
+            Wolf::scroll(-1);
             if (s_offset < 0) {
                 s_offset = STRIDE - 1;
                 Blade first = s_blades[0];
