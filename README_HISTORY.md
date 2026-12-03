@@ -4,7 +4,7 @@
 
 Chronological release notes. Historical version labels are retained as recorded.
 
-### Unreleased
+### 1.4.5
 
 - Added **FM Radio** beside MP3, with playback started only on `ENTER` and
   minimized background playback.
@@ -13,9 +13,9 @@ Chronological release notes. Historical version labels are retained as recorded.
 - FM Radio joins saved home Wi-Fi only during playback and turns Wi-Fi fully
   off when playback stops or the radio screen exits.
 - Added an FM Radio hotkey binding in settings; it is unbound by default.
-- Added **SET → SYSTEM → CLOCK** for manual time entry, one-time Wi-Fi sync,
-  and LIVE / GAME clock selection. The sync determines the local UTC offset
-  from the internet connection's public IP.
+- Added **SET → SYSTEM → CLOCK** for manual time entry, repeatable one-shot
+  Wi-Fi sync, and LIVE / GAME clock selection. Every completed sync checks the
+  current public-IP location for a fresh UTC offset before querying NTP.
 - Manual clock entry now takes only `HHMM`; the last set or synced time is
   restored from NVS if RTC backup is unavailable, with distinct errors for
   invalid input, clock application, and storage failures.

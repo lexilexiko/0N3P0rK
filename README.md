@@ -1,6 +1,6 @@
 # 0N3P0rK — Project guide
 
-**Current version: 1.4.4(Mesh)**
+**Current version: 1.4.5**
 Firmware for **M5Cardputer** / **Cardputer ADV** (ESP32-S3).
 
 **Idea in one line:** a living pig on a small farm (Tamagotchi-style), and a Wi‑Fi / radio lab in the same barn.
@@ -12,9 +12,8 @@ For the chronological list of changes, see the
 [version history](README_HISTORY.md).
 Secret menu codes are **not** listed here (keep them private).
 
-> **Release note:** version **1.4.4(Mesh)** adds independent numeric scaling
-> for Mesh chat text and emoji, with adaptive wrapping and saved settings.
-> DESK remains a monitor-picture viewer; PC audio streaming is not included.
+> **Release note:** version **1.4.5** adds FM Radio and clock controls,
+> including manual local-time entry and repeatable Wi-Fi time synchronization.
 
 ---
 
@@ -70,7 +69,7 @@ All handshakes, wordlists, talk files, and the file manager live on **SD** (not 
 ### Ready binary
 
 ```text
-esptool.py --chip esp32s3 --port COMx write_flash 0x0 0N3P0rK_v1.4.4(Mesh)_*_Full.bin
+esptool.py --chip esp32s3 --port COMx write_flash 0x0 0N3P0rK_v1.4.5_*_Full.bin
 ```
 
 Or **M5Launcher** with a `*Launcher*.bin`.
@@ -100,7 +99,7 @@ pio run -t upload --upload-port COMx
    once before flashing.
 4. Insert the SD card and reboot.
 5. Open **SET → STATUS** and confirm that the displayed firmware version is
-   `1.4.4(Mesh)`.
+   `1.4.5`.
 
 Existing SD captures are not removed by a firmware update. NVS settings are
 loaded with compatibility defaults when an older configuration does not contain
@@ -790,9 +789,11 @@ Meshtastic router.
 Open **SET → SYSTEM → CLOCK** for time settings:
 
 - **SET TIME** accepts local time as `HHMM` and keeps the current date.
-- **SYNC WIFI** performs a one-time network time sync when selected; Wi-Fi is
-  turned off when the sync finishes or when leaving the CLOCK page. Leaving
-  during a sync cancels it.
+- **SYNC WIFI** starts a one-shot sync each time selected. Every completed
+  attempt rechecks the public-IP time zone before querying NTP; another press
+  while the current attempt is still running is ignored. Wi-Fi is turned off
+  when the sync finishes or when leaving the CLOCK page. Leaving during a sync
+  cancels it.
 - The sync detects the local UTC offset from the internet connection's public
   IP address; no city or time-zone setting is needed. IP-based location may be
   approximate, for example when using a VPN. If location succeeds but NTP
@@ -1153,7 +1154,7 @@ Put screenshots in **`docs/gallery/`** on the **default branch**, then refresh P
 
 ## Version history
 
-For the chronological release notes from the early builds through 1.4.4(Mesh), see
+For the chronological release notes from the early builds through 1.4.5, see
 [README_HISTORY.md](README_HISTORY.md).
 
 ---
