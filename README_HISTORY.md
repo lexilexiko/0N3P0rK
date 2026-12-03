@@ -19,6 +19,8 @@ Chronological release notes. Historical version labels are retained as recorded.
 - Manual clock entry now takes only `HHMM`; the last set or synced time is
   restored from NVS if RTC backup is unavailable, with distinct errors for
   invalid input, clock application, and storage failures.
+- Clock synchronization now shuts Wi-Fi down after success or failure.
+- The farm bottom bar shows compact badges for currently active services.
 
 ## Version history
 

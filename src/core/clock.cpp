@@ -265,24 +265,16 @@ static bool queryIpTimezoneOffset(int16_t& offsetMinutes) {
     return true;
 }
 
-static void restoreNetwork(Net::Mode originalMode, bool changedNetwork) {
-    if (!changedNetwork) return;
+static void shutdownSyncNetwork() {
     Net::leaveHome();
-    if (originalMode == Net::Mode::AP || originalMode == Net::Mode::APSTA) {
-        if (!Net::setMode(originalMode))
-            Serial.println("[CLOCK] failed to restore previous WiFi mode");
-    }
 }
 
 static void syncWorker(void*) {
-    const Net::Mode originalMode = Net::cfg().mode;
     const bool wasConnected = Net::staLinked();
-    bool joinedForSync = false;
 
     if (!wasConnected) {
-        joinedForSync = true;
         if (!Net::joinHome(22000)) {
-            restoreNetwork(originalMode, joinedForSync);
+            shutdownSyncNetwork();
             s_syncState.store(SYNC_WIFI_FAILED);
             vTaskDelete(nullptr);
             return;
@@ -292,7 +284,7 @@ static void syncWorker(void*) {
     s_syncState.store(SYNC_LOCATION_QUERYING);
     int16_t offsetMinutes = 0;
     if (!queryIpTimezoneOffset(offsetMinutes)) {
-        restoreNetwork(originalMode, joinedForSync);
+        shutdownSyncNetwork();
         s_syncState.store(SYNC_LOCATION_FAILED);
         vTaskDelete(nullptr);
         return;
@@ -301,7 +293,7 @@ static void syncWorker(void*) {
     s_syncState.store(SYNC_QUERYING);
     time_t epoch = 0;
     const bool received = queryNtp(epoch);
-    restoreNetwork(originalMode, joinedForSync);
+    shutdownSyncNetwork();
 
     if (!received) {
         s_syncState.store(SYNC_NTP_FAILED);

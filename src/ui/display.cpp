@@ -38,6 +38,7 @@
 #include "../modes/mesh_pig.h"
 #include "boot_splash.h"
 #include <M5Cardputer.h>
+#include <WiFi.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -856,6 +857,34 @@ void Display::drawBottomBar() {
     char rightName[40];
     rightName[0] = '\0';
     bool capLive = Cap::isRunning();
+    struct ActivityIndicator {
+        const char* label;
+        bool active;
+        uint16_t color;
+    };
+    const bool farmSceneVisible = App::mode() == AppMode::FARM ||
+                                 App::windowHidden();
+    const ActivityIndicator activityIndicators[] = {
+        {"Wi", farmSceneVisible && WiFi.getMode() != WIFI_OFF,
+         WiFi.status() == WL_CONNECTED ? UiStyle::GREEN : UiStyle::GOLD},
+        {"GPS", farmSceneVisible && GpsMode::isRunning(),
+         GpsMode::hasFix() ? UiStyle::GREEN : UiStyle::GOLD},
+        {"BT", farmSceneVisible && BlePigMode::isRunning(), UiStyle::CYAN},
+        {"MESH", farmSceneVisible && MeshPig::isRunning(), UiStyle::PINK},
+        {"MP3", farmSceneVisible && Mp3PlayerMode::isRunning(), UiStyle::CYAN},
+        {"FM", farmSceneVisible && FmRadioMode::isBusy(), UiStyle::GREEN},
+        {"CAP", farmSceneVisible && capLive, UiStyle::GOLD},
+    };
+    int activityCount = 0;
+    for (const ActivityIndicator& indicator : activityIndicators) {
+        if (indicator.active) activityCount++;
+    }
+    const int activityGap = 2;
+    int activityWidth = activityCount ? (activityCount - 1) * activityGap : 0;
+    for (const ActivityIndicator& indicator : activityIndicators) {
+        if (indicator.active)
+            activityWidth += (int)strlen(indicator.label) * 6 + 4;
+    }
 
     if (App::mode() == AppMode::SPECTRUM && SpectrumMode::isRunning()) {
         SpectrumMode::getStatusLine(left, sizeof(left));
@@ -1112,13 +1141,13 @@ void Display::drawBottomBar() {
                             ((gm & 0x04) ? 1 : 0) + ((gm & 0x08) ? 1 : 0);
     const int mBlockW = shownMCount ? shownMCount * 6 + 4 : 28;
     int rightPx = rightName[0] ? ((int)strlen(rightName) * 6 + 6) : 0;
-    int leftMax = DISPLAY_W - 6 - rightPx - mBlockW;
-    if (leftMax < 42) leftMax = 42;
+    int leftMax = DISPLAY_W - 6 - rightPx - mBlockW - activityWidth;
+    if (leftMax < 12) leftMax = 12;
     uiDrawMarquee(bottomBar, left, 2, 3, leftMax);
     bottomBar.setTextColor(TEXT_COL);
     if (rightName[0]) {
         bottomBar.setTextDatum(top_right);
-        bottomBar.drawString(rightName, DISPLAY_W - 2, 3);
+        bottomBar.drawString(rightName, DISPLAY_W - 2 - activityWidth, 3);
         bottomBar.setTextDatum(top_left);
     }
 
@@ -1127,7 +1156,7 @@ void Display::drawBottomBar() {
     // and additional exchange messages are yellow.
     if (showMx) {
         static const uint8_t bits[4] = { 0x01, 0x02, 0x04, 0x08 };
-        int x = DISPLAY_W - 2 - rightPx - mBlockW + 2;
+        int x = DISPLAY_W - 2 - activityWidth - rightPx - mBlockW + 2;
         if (x < 50) x = 50;
         const int y = 3;
         bottomBar.setTextSize(1);
@@ -1145,6 +1174,17 @@ void Display::drawBottomBar() {
         }
         bottomBar.setTextColor(TEXT_COL);
     }
+
+    int iconX = DISPLAY_W - 2 - activityWidth;
+    for (const ActivityIndicator& indicator : activityIndicators) {
+        if (!indicator.active) continue;
+        const int iconWidth = (int)strlen(indicator.label) * 6 + 4;
+        bottomBar.fillRoundRect(iconX, 2, iconWidth, 10, 2, indicator.color);
+        bottomBar.setTextColor(UiStyle::BG);
+        bottomBar.drawString(indicator.label, iconX + 2, 3);
+        iconX += iconWidth + activityGap;
+    }
+    bottomBar.setTextColor(TEXT_COL);
 }
 
 void Display::blitFrame() {

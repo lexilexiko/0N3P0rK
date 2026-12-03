@@ -791,7 +791,7 @@ Open **SET → SYSTEM → CLOCK** for time settings:
 
 - **SET TIME** accepts local time as `HHMM` and keeps the current date.
 - **SYNC WIFI** performs a one-time network time sync when selected; Wi-Fi is
-  not kept on just for the clock.
+  turned off after the sync succeeds or fails.
 - The sync detects the local UTC offset from the internet connection's public
   IP address; no city or time-zone setting is needed. IP-based location may be
   approximate, for example when using a VPN.
@@ -804,6 +804,8 @@ The clock uses the device RTC when available. If RTC backup is unavailable, the
 last manually set or synchronized time is restored from NVS after reboot; time
 spent powered off cannot be counted without a battery-backed RTC.
 Before the first successful Wi-Fi sync, local time uses UTC.
+While the farm is visible, the bottom bar shows badges only for active
+services: Wi-Fi, GPS, Bluetooth, MESH, MP3, FM Radio, and capture.
 
 ### LED indicator
 
