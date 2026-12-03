@@ -1035,7 +1035,9 @@ the radio screen.
 Leaving for MP3 stops FM playback so both players do not compete for the
 speaker. In **TASKS**, **STOP ALL** is the first row; **SPEAKER** stops MP3/FM
 playback, restarts the audio driver, and displays its approximate released
-heap.
+heap. New/default configurations use `T` in the root menu to open **TASKS**.
+Existing saved bindings stay unchanged; assign `T` under **SET → KEYS** if
+**TASKS** is currently unbound.
 
 ---
 

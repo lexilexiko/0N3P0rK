@@ -287,12 +287,12 @@ struct MeshConfig {
 };
 
 static const uint8_t HOTKEY_COUNT = 22;
-// 0-9 old binds; 10-16 empty; 17 = SNAP; 18 = DESK; 19 = GPS; 20 = MESH;
-// 21 = FM RADIO (unbound by default).
+// 0-9 old binds; 10-15 empty; 16 = TASKS; 17 = SNAP; 18 = DESK;
+// 19 = GPS; 20 = MESH; 21 = FM RADIO (unbound by default).
 struct HotkeyConfig {
     char key[HOTKEY_COUNT] = {
         'a', 'l', 'p', 'e', 'b', 'i', 's', 'h', 'r', 'f',
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        0, 0, 0, 0, 0, 0, 't', 0, 0, 0, 0, 0
     };
 };
 static const uint8_t HOTKEY_RADIO = 8;

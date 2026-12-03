@@ -25,6 +25,8 @@ Chronological release notes. Historical version labels are retained as recorded.
 - The farm bottom bar shows compact badges for currently active services.
 - **TASKS** now puts **STOP ALL** first and includes a **SPEAKER** reset row,
   showing the approximate heap released by the audio driver.
+- New/default configurations assign `T` to **TASKS**; existing saved hotkeys
+  remain unchanged.
 
 ## Version history
 
