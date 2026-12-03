@@ -280,13 +280,13 @@ struct MeshConfig {
     bool     emojiFromSd      = false;
 };
 
-static const uint8_t HOTKEY_COUNT = 21;
-// 0-9 old binds; 10-16 empty (user assigns); 17 = SNAP; 18 = DESK; 19 = GPS; 20 = MESH.
-// DESK, GPS, and MESH stay unbound until the user picks a key.
+static const uint8_t HOTKEY_COUNT = 22;
+// 0-9 old binds; 10-16 empty; 17 = SNAP; 18 = DESK; 19 = GPS; 20 = MESH;
+// 21 = FM RADIO.
 struct HotkeyConfig {
     char key[HOTKEY_COUNT] = {
         'a', 'l', 'p', 'e', 'b', 'i', 's', 'h', 'r', 'f',
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'm'
     };
 };
 static const uint8_t HOTKEY_RADIO = 8;

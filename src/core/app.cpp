@@ -16,6 +16,7 @@
 #include "../modes/badusb.h"
 #include "../modes/filemgr.h"
 #include "../modes/mp3player.h"
+#include "../modes/fmradio.h"
 #include "../modes/inspectorpig.h"
 #include "../modes/deskview.h"
 #include "../modes/gpspig.h"
@@ -53,6 +54,7 @@ bool overlayMode() {
            s_mode == AppMode::USBSD || s_mode == AppMode::FILEMGR || s_mode == AppMode::XFER ||
            s_mode == AppMode::BADUSB ||
            s_mode == AppMode::MP3 ||
+           s_mode == AppMode::FM_RADIO ||
            s_mode == AppMode::INSPECTOR ||
            s_mode == AppMode::TASKS ||
            s_mode == AppMode::PIG ||
@@ -105,6 +107,7 @@ const char* modeName() {
         case AppMode::DESK:     return "DESK";
         case AppMode::GPS:      return "GPS";
         case AppMode::MESH:     return "MESH";
+        case AppMode::FM_RADIO: return "FM RADIO";
         default:                return "?";
     }
 }
@@ -124,6 +127,12 @@ void setMode(AppMode m) {
     if (s_mode == AppMode::XFER && XferMode::isRunning()) XferMode::stop();
     if (s_mode == AppMode::BADUSB && BadUsbMode::isRunning()) BadUsbMode::stop();
     if (s_mode == AppMode::MP3 && Mp3PlayerMode::isRunning()) Mp3PlayerMode::stop();
+    if (s_mode == AppMode::FM_RADIO && FmRadioMode::isRunning() &&
+        m != AppMode::TASKS && !(m == AppMode::MENU && s_winHid))
+        FmRadioMode::stop();
+    else if (FmRadioMode::isRunning() && m != AppMode::FM_RADIO &&
+             m != AppMode::TASKS && m != AppMode::MENU)
+        FmRadioMode::stop();
     if (s_mode == AppMode::INSPECTOR && InspectorPig::isRunning()) InspectorPig::stop();
     if (s_mode == AppMode::TASKS && TaskManager::isRunning()) TaskManager::stop();
     if (s_mode == AppMode::DESK && DeskMode::isRunning()) DeskMode::stop();
@@ -142,6 +151,7 @@ void setMode(AppMode m) {
     if (m == AppMode::XFER) XferMode::start();
     if (m == AppMode::BADUSB) BadUsbMode::start();
     if (m == AppMode::MP3) Mp3PlayerMode::start();
+    if (m == AppMode::FM_RADIO) FmRadioMode::start();
     if (m == AppMode::INSPECTOR) InspectorPig::start();
     if (m == AppMode::TASKS) TaskManager::start();
     if (m == AppMode::DESK) DeskMode::start();
@@ -393,6 +403,9 @@ void loop() {
     } else if (s_mode == AppMode::MP3) {
         Mp3PlayerMode::update();
         if (!Mp3PlayerMode::isRunning()) setMode(AppMode::MENU);
+    } else if (s_mode == AppMode::FM_RADIO) {
+        FmRadioMode::update();
+        if (!FmRadioMode::isRunning()) setMode(AppMode::MENU);
     } else if (s_mode == AppMode::INSPECTOR) {
         InspectorPig::update();
         if (!InspectorPig::isRunning()) setMode(AppMode::MENU);
@@ -422,6 +435,7 @@ void loop() {
         s_mode == AppMode::IR ||
         s_mode == AppMode::SPECTRUM ||
         s_mode == AppMode::USBSD ||
+        s_mode == AppMode::FM_RADIO ||
         s_mode == AppMode::PIG || s_mode == AppMode::TUNE ||
         s_mode == AppMode::WIFI || s_mode == AppMode::TASKS ||
         s_mode == AppMode::INSPECTOR ||

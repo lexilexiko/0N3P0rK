@@ -35,12 +35,13 @@ Secret menu codes are **not** listed here (keep them private).
 13. [XFER file transfer](#xfer-file-transfer)
 14. [FILES — SD File Manager](#files--sd-file-manager)
 15. [Music (MP3 player)](#music-mp3-player)
-16. [InspectorPig](#inspectorpig-inspect)
-17. [PigPass](#pigpass)
-18. [SD layout](#sd-layout)
-19. [Web site](#web-site)
-20. [Version history](#version-history)
-21. [Legal & credits](#legal--credits)
+16. [FM Radio](#fm-radio)
+17. [InspectorPig](#inspectorpig-inspect)
+18. [PigPass](#pigpass)
+19. [SD layout](#sd-layout)
+20. [Web site](#web-site)
+21. [Version history](#version-history)
+22. [Legal & credits](#legal--credits)
 
 ---
 
@@ -962,6 +963,50 @@ other services (capture, XFER, portal) and press `3` again.
 
 ---
 
+## FM Radio
+
+FM Radio plays internet radio streams; the Cardputer does not have an analog FM
+tuner. Open **FM RADIO** beside MP3 in the root menu, or use the configurable
+`M` hotkey (**SET → KEYS**). Opening the screen only reads the playlist. The
+network connection, decoder task, and audio buffers are started only after
+pressing `ENTER`.
+
+### Playlist
+
+On the SD card, edit:
+
+```text
+/0N3P0rK/FmPig/stations.txt
+```
+
+The device creates this folder and a commented example file on first boot with
+an SD card. Add one HTTP MP3 stream per line, in `NAME|URL` format:
+
+```text
+My Station|http://radio.example:8000/stream
+```
+
+Lines beginning with `#` and blank lines are ignored. Up to 12 stations are
+loaded; HTTPS and physical FM frequencies are not supported by this stream
+player. Reopen **FM RADIO** after editing the playlist to reload it.
+
+### Controls and background playback
+
+| Key | Action |
+| --- | --- |
+| `ENTER` | Play / Stop |
+| `[` / `]` | Previous / next station |
+| `-` / `=` | Volume down / up |
+| `Backspace` | Minimize; audio keeps playing |
+| `ESC` | Stop and exit |
+
+While minimized, `ESC` opens the menu without stopping playback; select
+**TASKS** and stop **FM RADIO** there. The `M` hotkey restores the radio screen.
+Leaving for MP3 stops FM playback so both players do not compete for the
+speaker.
+
+---
+
 ## InspectorPig (INSPECT)
 
 Offline capture and handshake inspector. Reads the files in
@@ -1042,6 +1087,7 @@ Open them on the device with **FILES** (FileMgr) or pull them over **XFER**.
   Passworld/      wordlists
   talk/           optional monologue lines
   music/          MP3 player tracks (SD music)
+  FmPig/          FM Radio internet stream playlist (stations.txt)
   evilpig/        portal-related files
   wolf/           wolf loot stash (if used)
   PigMesh/        mesh key, nodes, chats, and settings

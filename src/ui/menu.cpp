@@ -18,6 +18,7 @@
 #include "../modes/usbsd.h"
 #include "../modes/filemgr.h"
 #include "../modes/mp3player.h"
+#include "../modes/fmradio.h"
 #include "../modes/xfer.h"
 #include "../modes/badusb.h"
 #include "task_manager.h"
@@ -189,6 +190,10 @@ static const char* const H_MP3[] = {
     "SD MUSIC  /0N3P0rK/music",
     "1- 5+ VOL  2<< 4>> TRACK  3 PLAY"
 };
+static const char* const H_FM_RADIO[] = {
+    "STREAM PLAYLIST  /0N3P0rK/FmPig/",
+    "ENTER PLAY/STOP  BACKSPACE MINIMIZES"
+};
 static const char* const H_INSPECT[] = {
     "READS OUR HANDSHAKES.",
     "ENT ONE  A ALL  REPORTS /inspector/"
@@ -198,12 +203,13 @@ static const RootItem ROOT[] = {
     {"[$", "LOOT",    H_LOOT,        2, RootType::DIRECT, GroupId::NONE,    4},
     {"^.", "PIG",     H_PIG,         2, RootType::DIRECT, GroupId::NONE,    7},
     {"|>", "MP3",     H_MP3,         2, RootType::DIRECT, GroupId::NONE,    25},
+    {"FM", "FM RADIO",H_FM_RADIO,    2, RootType::DIRECT, GroupId::NONE,    32},
     {"()", "CONNECT", H_CONNECT_GRP, 2, RootType::GROUP,  GroupId::CONNECT, 0},
     {"::", "SET",     H_SET,         2, RootType::GROUP,  GroupId::SET,     0},
     {"[]", "TASKS",   H_TASKS,       2, RootType::DIRECT, GroupId::NONE,    23},
     {"?#", "INSPECT", H_INSPECT,     2, RootType::DIRECT, GroupId::NONE,    26}
 };
-static const uint8_t ROOT_COUNT = 8;
+static const uint8_t ROOT_COUNT = 9;
 
 static const Item G_ATTACK[] = {
     {"/>", "LIGHT",   1,  H_LIGHT, 2},
@@ -392,6 +398,13 @@ static void doAction(uint8_t id) {
             if (Cap::isRunning()) Cap::stop();
             App::setMode(AppMode::MP3);
             break;
+        case 32:
+            if (Cap::isRunning()) Cap::stop();
+            if (App::mode() == AppMode::FM_RADIO)
+                App::setWindowHidden(false);
+            else
+                App::setMode(AppMode::FM_RADIO);
+            break;
         case 26:
             // Reads the captures on SD — no radio, so stop capture first.
             if (Cap::isRunning()) Cap::stop();
@@ -511,7 +524,7 @@ void handleKey(char c, bool enter, bool del, bool fn) {
 bool tryHotkey() {
     static const uint8_t ACT[HOTKEY_COUNT] = {
         2, 1, 10, 9, 13, 15, 16, 4, 11, 20,
-        7, 22, 21, 17, 6, 3, 23, 24, 27, 28, 30
+        7, 22, 21, 17, 6, 3, 23, 24, 27, 28, 30, 32
     };
     const HotkeyConfig& hk = Config::hotkeys();
     for (uint8_t i = 0; i < HOTKEY_COUNT; i++) {

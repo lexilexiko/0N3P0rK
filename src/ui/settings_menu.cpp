@@ -329,6 +329,7 @@ static const Item KEYS[] = {
     {"DESK",     Kind::BIND, 18, 0, 0, 0},
     {"GPS",      Kind::BIND, 19, 0, 0, 0},
     {"MESH",     Kind::BIND, 20, 0, 0, 0},
+    {"FM RADIO", Kind::BIND, 21, 0, 0, 0},
 };
 static const uint8_t KEYS_N = sizeof(KEYS) / sizeof(KEYS[0]);
 
@@ -461,7 +462,8 @@ static const char* const H_KEYS[] = {
     "SCREENSHOT.",
     "OPEN DESK.",
     "OPEN GPS.",
-    "OPEN MESH."
+    "OPEN MESH.",
+    "OPEN FM RADIO."
 };
 
 struct NetRow {

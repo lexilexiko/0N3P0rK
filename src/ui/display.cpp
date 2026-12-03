@@ -32,6 +32,7 @@
 #include "../modes/filemgr.h"
 #include "../modes/inspectorpig.h"
 #include "../modes/mp3player.h"
+#include "../modes/fmradio.h"
 #include "../modes/deskview.h"
 #include "../modes/gpspig.h"
 #include "../modes/mesh_pig.h"
@@ -845,6 +846,10 @@ void Display::drawBottomBar() {
         Mp3PlayerMode::drawBar(bottomBar);
         return;
     }
+    if (App::mode() == AppMode::FM_RADIO && !App::windowHidden()) {
+        FmRadioMode::drawBar(bottomBar);
+        return;
+    }
 
     char left[48];
     left[0] = '\0';
@@ -1015,6 +1020,9 @@ void Display::drawBottomBar() {
             case AppMode::MP3:
                 Mp3PlayerMode::getStatusLine(left, sizeof(left));
                 break;
+            case AppMode::FM_RADIO:
+                FmRadioMode::getStatusLine(left, sizeof(left));
+                break;
             case AppMode::INSPECTOR:
                 InspectorPig::getStatusLine(left, sizeof(left));
                 break;
@@ -1182,6 +1190,7 @@ void Display::update() {
     const bool coverFarm = !hid &&
         (App::mode() == AppMode::SPECTRUM || App::mode() == AppMode::USBSD ||
          App::mode() == AppMode::MP3 ||
+         App::mode() == AppMode::FM_RADIO ||
          App::mode() == AppMode::PIGPASS ||
          App::mode() == AppMode::INSPECTOR ||
          App::mode() == AppMode::DESK ||
@@ -1201,6 +1210,7 @@ void Display::update() {
         else if (App::mode() == AppMode::XFER) XferMode::draw(mainCanvas);
         else if (App::mode() == AppMode::BADUSB) BadUsbMode::draw(mainCanvas);
         else if (App::mode() == AppMode::MP3) Mp3PlayerMode::draw(mainCanvas);
+        else if (App::mode() == AppMode::FM_RADIO) FmRadioMode::draw(mainCanvas);
         else if (App::mode() == AppMode::INSPECTOR) InspectorPig::draw(mainCanvas);
         else if (App::mode() == AppMode::DESK) DeskMode::draw(mainCanvas);
         else if (App::mode() == AppMode::GPS)  GpsMode::draw(mainCanvas);

@@ -130,6 +130,17 @@ bool begin() {
     SD.mkdir(DIR_WOLF);
     SD.mkdir(DIR_TALK);
     SD.mkdir(DIR_MUSIC);
+    SD.mkdir(DIR_FM_PIG);
+    if (!SD.exists(FILE_FM_STATIONS)) {
+        File stations = SD.open(FILE_FM_STATIONS, "w");
+        if (stations) {
+            stations.println("# One HTTP MP3 stream per line: NAME|URL");
+            stations.println("# Example: RADIO NAME|http://example.com:8000/stream");
+            stations.close();
+        } else {
+            Serial.printf("[SD] failed to create %s\n", FILE_FM_STATIONS);
+        }
+    }
     SD.mkdir(DIR_INSPECTOR);
     SD.mkdir("/0N3P0rK/maps");
     SD.mkdir("/0N3P0rK/maps/tiles");

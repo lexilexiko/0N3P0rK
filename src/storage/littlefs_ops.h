@@ -59,6 +59,7 @@ const char* const DIR_IR         = "/0N3P0rK/ir";
 const char* const DIR_WOLF       = "/0N3P0rK/wolf";
 const char* const DIR_TALK       = "/0N3P0rK/talk";
 const char* const DIR_MUSIC      = "/0N3P0rK/music";
+const char* const DIR_FM_PIG     = "/0N3P0rK/FmPig";
 
 const char* const FILE_WPASEC_KEY        = "/0N3P0rK/wpa-sec/key.txt";
 const char* const FILE_WPASEC_RESULTS    = "/0N3P0rK/wpa-sec/results.txt";
@@ -71,6 +72,7 @@ const char* const FILE_PWNCRACK_UPLOADED = "/0N3P0rK/pwncrack/uploaded.txt";
 // the service has no potfile endpoint, results live in the web dashboard.
 const char* const FILE_OHC_EMAIL         = "/0N3P0rK/ohc/email.txt";
 const char* const FILE_OHC_UPLOADED      = "/0N3P0rK/ohc/uploaded.txt";
+const char* const FILE_FM_STATIONS       = "/0N3P0rK/FmPig/stations.txt";
 const char* const FILE_RADIO_SKIP        = "/0N3P0rK/radio_skip.csv";
 
 bool ensureDir(const char* path);

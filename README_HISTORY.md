@@ -4,6 +4,14 @@
 
 Chronological release notes. Historical version labels are retained as recorded.
 
+### Unreleased
+
+- Added **FM Radio** beside MP3, with playback started only on `ENTER` and
+  minimized background playback.
+- Added `/0N3P0rK/FmPig/stations.txt` for a bounded list of HTTP MP3 streams;
+  the file is created automatically, and the **TASKS** manager can stop radio.
+- Added a configurable `M` hotkey for FM Radio.
+
 ## Version history
 
 Approximate product line from early Methodik / handshake-first builds to current.  
