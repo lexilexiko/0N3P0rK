@@ -3,8 +3,8 @@
 #include "weather.h"
 #include "avatar.h"
 #include "../core/config.h"
+#include "../core/clock.h"
 #include <M5Cardputer.h>
-#include <time.h>
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -137,20 +137,14 @@ static uint16_t computeNightTarget(uint32_t now) {
     }
     s_lastNightTargetMs = now;
 
-    auto dt = M5.Rtc.getDateTime();
-    if (dt.date.year >= 2024) {
-        int mins = (int)dt.time.hours * 60 + (int)dt.time.minutes;
-        s_cachedNightTarget = nightAmountFromMinutes(mins, Weather::getActiveSeason());
-        return s_cachedNightTarget;
-    }
-
-    time_t unixNow = time(nullptr);
-    if (unixNow >= 1700000000) {
-        struct tm timeinfo;
-        localtime_r(&unixNow, &timeinfo);
-        int mins = timeinfo.tm_hour * 60 + timeinfo.tm_min;
-        s_cachedNightTarget = nightAmountFromMinutes(mins, Weather::getActiveSeason());
-        return s_cachedNightTarget;
+    if (Clock::isLiveMode()) {
+        struct tm timeinfo{};
+        if (Clock::getLocalTime(timeinfo)) {
+            const int mins = timeinfo.tm_hour * 60 + timeinfo.tm_min;
+            s_cachedNightTarget =
+                nightAmountFromMinutes(mins, Weather::getActiveSeason());
+            return s_cachedNightTarget;
+        }
     }
 
     // No clock: living day/night cycle with dusk/dawn ramps
@@ -478,32 +472,30 @@ void getHud(char* out, size_t len) {
     if (!out || len < 8) return;
     out[0] = '\0';
     const char* sn = Weather::getSeasonShort();
-    uint8_t sky = Config::personality().skyMode;
-    if (sky == (uint8_t)SkyMode::DAY) {
+    Season season = Weather::getActiveSeason();
+    int hour = -1, minute = 0, mins = 0;
+    struct tm timeinfo{};
+    const bool live = Clock::isLiveMode() && Clock::getLocalTime(timeinfo);
+    if (live) {
+        hour = timeinfo.tm_hour;
+        minute = timeinfo.tm_min;
+        mins = hour * 60 + minute;
+    }
+
+    const uint8_t sky = Config::personality().skyMode;
+    if (live && (sky == (uint8_t)SkyMode::DAY ||
+                 sky == (uint8_t)SkyMode::NIGHT)) {
+        snprintf(out, len, "%02d:%02d %c %s", hour, minute,
+                 sky == (uint8_t)SkyMode::NIGHT ? 'N' : 'D', sn);
+        return;
+    }
+    if (!live && sky == (uint8_t)SkyMode::DAY) {
         snprintf(out, len, "DAY %s", sn);
         return;
     }
-    if (sky == (uint8_t)SkyMode::NIGHT) {
+    if (!live && sky == (uint8_t)SkyMode::NIGHT) {
         snprintf(out, len, "NITE %s", sn);
         return;
-    }
-
-    Season season = Weather::getActiveSeason();
-    int hour = -1, minute = 0, mins = 0;
-    auto dt = M5.Rtc.getDateTime();
-    if (dt.date.year >= 2024) {
-        hour = (int)dt.time.hours;
-        minute = (int)dt.time.minutes;
-        mins = hour * 60 + minute;
-    } else {
-        time_t unixNow = time(nullptr);
-        if (unixNow >= 1700000000) {
-            struct tm timeinfo;
-            localtime_r(&unixNow, &timeinfo);
-            hour = timeinfo.tm_hour;
-            minute = timeinfo.tm_min;
-            mins = hour * 60 + minute;
-        }
     }
 
     char phase = isNight() ? 'N' : 'D';

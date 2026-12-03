@@ -31,7 +31,7 @@ Secret menu codes are **not** listed here (keep them private).
 9. [DESK](#desk)
 10. [GPS / location tracker](#gps--location-tracker)
 11. [Meshtastic](#meshtastic)
-12. [LED indicator](#led-indicator)
+12. [System settings](#system-settings)
 13. [XFER file transfer](#xfer-file-transfer)
 14. [FILES — SD File Manager](#files--sd-file-manager)
 15. [Music (MP3 player)](#music-mp3-player)
@@ -783,7 +783,25 @@ This is one Meshtastic channel on the firmware's region and modem presets.
 The people list contains nodes this radio has heard. It is not a full
 Meshtastic router.
 
-## LED indicator
+## System settings
+
+### Clock
+
+Open **SET → SYSTEM → CLOCK** for time settings:
+
+- **SET TIME** accepts local time as `YYYYMMDDHHMM`.
+- **SYNC WIFI** performs a one-time network time sync when selected; Wi-Fi is
+  not kept on just for the clock.
+- **REGION** selects the time zone, including its daylight-saving rules.
+- **CLOCK** switches between **LIVE** time and the **GAME** clock. In LIVE
+  mode and with sky mode set to AUTO, the farm day/night scene follows local
+  time as well as showing it in the HUD; GAME keeps the existing accelerated
+  farm cycle.
+
+The clock uses the device RTC when available. Without RTC backup, a manually
+set or synchronized time remains valid only until the device loses power.
+
+### LED indicator
 
 The Cardputer status LED is a built-in WS2812 RGB LED on GPIO 21. LED behavior
 is controlled under **SET → SYSTEM**:
@@ -968,8 +986,9 @@ other services (capture, XFER, portal) and press `3` again.
 FM Radio plays internet radio streams; the Cardputer does not have an analog FM
 tuner. Open **FM RADIO** beside MP3 in the root menu, or use the configurable
 `M` hotkey (**SET → KEYS**). Opening the screen only reads the playlist. The
-network connection, decoder task, and audio buffers are started only after
-pressing `ENTER`.
+device connects with saved home Wi-Fi only after pressing `ENTER`; the decoder
+task and audio buffers are also started then. Stopping playback restores the
+previous Wi-Fi mode.
 
 ### Playlist
 

@@ -2,6 +2,7 @@
 #include "display.h"
 #include "keys.h"
 #include "../core/config.h"
+#include "../core/clock.h"
 #include "../core/xp.h"
 #include "../piglet/props.h"
 #include "../piglet/cards_table.h"
@@ -100,8 +101,17 @@ static const Item SYSTEM[] = {
     {"DIM LEVEL", Kind::VALUE, 3, 0, 50, 5},
     {"LED",       Kind::TOGGLE, 4, 0, 1, 1},
     {"LED BRIGHT",Kind::VALUE, 5, 0, 100, 5},
+    {"CLOCK",     Kind::ACTION, 6, 0, 0, 0},
 };
 static const uint8_t SYSTEM_N = sizeof(SYSTEM) / sizeof(SYSTEM[0]);
+
+static const Item CLOCK_ITEMS[] = {
+    {"SET TIME",  Kind::ACTION, 0, 0, 0, 0},
+    {"SYNC WIFI", Kind::ACTION, 1, 0, 0, 0},
+    {"REGION",    Kind::VALUE,  2, 0, CLOCK_TIMEZONE_COUNT - 1, 1},
+    {"CLOCK",     Kind::TOGGLE, 3, 0, 1, 1},
+};
+static const uint8_t CLOCK_ITEMS_N = sizeof(CLOCK_ITEMS) / sizeof(CLOCK_ITEMS[0]);
 
 // RADIO top-level: three navigation items.
 // All tuning knobs live in RADIO_EDIT (opened via EDIT action).
@@ -387,7 +397,14 @@ static const char* const H_SYSTEM[] = {
     "0 = NEVER DIM.",
     "0 = SCREEN OFF WHEN DIM.",
     "CARDPUTER RGB ON/OFF.",
-    "RGB LED BRIGHTNESS."
+    "RGB LED BRIGHTNESS.",
+    "REAL TIME AND FARM CLOCK OPTIONS."
+};
+static const char* const H_CLOCK[] = {
+    "TYPE YYYYMMDDHHMM. ENTER TO SET LOCAL TIME.",
+    "ONE-TIME INTERNET SYNC. WIFI IS NOT KEPT ON.",
+    "REGION TIMEZONE WITH DAYLIGHT SAVING RULES.",
+    "REAL TIME AND LIVE SKY OR GAME CLOCK."
 };
 static const char* const H_RADIO[] = {
     "RADIO PRESET.",
@@ -489,6 +506,7 @@ static uint8_t s_statScroll = 0;
 static const uint8_t STAT_VIS = 5;
 static char s_edit[65];
 static const uint8_t VIS = 4;
+static constexpr int CLOCK_MANUAL_TARGET = 8;
 
 static ConnPhase s_conn = ConnPhase::LIST;
 static NetRow s_nets[16];
@@ -508,6 +526,7 @@ static bool isSceneSettingsPage() {
 
 static const Item* items(uint8_t* n) {
     if (s_page == SettingsPage::SYSTEM) { *n = SYSTEM_N; return SYSTEM; }
+    if (s_page == SettingsPage::CLOCK) { *n = CLOCK_ITEMS_N; return CLOCK_ITEMS; }
     if (s_page == SettingsPage::FLORA) { *n = FLORA_N; return FLORA; }
     if (s_page == SettingsPage::SCENE_TREES) { *n = SCENE_TREES_N; return SCENE_TREES; }
     if (s_page == SettingsPage::SCENE_EFFECTS) { *n = SCENE_EFFECTS_N; return SCENE_EFFECTS; }
@@ -632,6 +651,13 @@ static int getValue(const Item& it) {
     PersonalityConfig& p = Config::personality();
     RadioConfig& r = Config::radio();
     BleConfig& b = Config::ble();
+    if (s_page == SettingsPage::CLOCK) {
+        switch (it.id) {
+            case 2: return Config::clock().timezone;
+            case 3: return Config::clock().live ? 1 : 0;
+            default: return 0;
+        }
+    }
     if (s_page == SettingsPage::FLORA) {
         switch (it.id) {
             case 30: return p.fruitTreeCount;
@@ -779,6 +805,12 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
         snprintf(out, len, "%c", k);
         return;
     }
+    if (it.kind == Kind::ACTION && s_page == SettingsPage::CLOCK) {
+        if (it.id == 0) Clock::formatCurrent(out, len);
+        else if (it.id == 1) snprintf(out, len, "%s", Clock::syncLabel());
+        else out[0] = '\0';
+        return;
+    }
     if (it.kind == Kind::ACTION && s_page == SettingsPage::MESH) {
         if (s_text) {
             snprintf(out, len, ">%s", s_edit);
@@ -819,12 +851,18 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
         return;
     }
     if (it.kind == Kind::TOGGLE) {
+        if (s_page == SettingsPage::CLOCK && it.id == 3) {
+            snprintf(out, len, "%s", getValue(it) ? "LIVE" : "GAME");
+            return;
+        }
         snprintf(out, len, getValue(it) ? "YES" : "NO");
         return;
     }
     char raw[20];
     raw[0] = '\0';
-    if (isSceneSettingsPage()) {
+    if (s_page == SettingsPage::CLOCK && it.id == 2) {
+        strncpy(raw, Clock::timezoneName((uint8_t)getValue(it)), sizeof(raw) - 1);
+    } else if (isSceneSettingsPage()) {
         if (it.id == 1) strncpy(raw, skinName((uint8_t)getValue(it)), sizeof(raw) - 1);
         else if (it.id == 2) strncpy(raw, seasonName((uint8_t)getValue(it)), sizeof(raw) - 1);
         else if (it.id == 3) strncpy(raw, skyName((uint8_t)getValue(it)), sizeof(raw) - 1);
@@ -1064,6 +1102,27 @@ static bool setValue(const Item& it, int v) {
 
     if (v < it.minV) v = it.maxV;
     if (v > it.maxV) v = it.minV;
+
+    if (s_page == SettingsPage::CLOCK) {
+        if (it.id == 2) {
+            if (!Clock::setTimezone((uint8_t)v)) {
+                Display::showToast("CLOCK SAVE FAIL", 1000);
+                return false;
+            }
+            return true;
+        }
+        if (it.id == 3) {
+            const bool previous = Config::clock().live;
+            Config::clock().live = v != 0;
+            if (!Config::saveClock()) {
+                Config::clock().live = previous;
+                Display::showToast("CLOCK SAVE FAIL", 1000);
+                return false;
+            }
+            return true;
+        }
+        return false;
+    }
 
     if (s_page == SettingsPage::FLORA) {
         switch (it.id) {
@@ -1489,6 +1548,14 @@ SettingsPage page() { return s_page; }
 const char* bottomHint() {
     if (s_resetConfirm) return "ENT RESET  ESC CANCEL";
     const bool showHelp = ((millis() - s_openMs) % 7500u) < 5000u;
+    if (s_page == SettingsPage::CLOCK && s_text &&
+        s_textTarget == CLOCK_MANUAL_TARGET)
+        return "TYPE YYYYMMDDHHMM  ENT SAVE  ESC CANCEL";
+    if (s_page == SettingsPage::CLOCK) {
+        if (showHelp && s_idx < CLOCK_ITEMS_N) return H_CLOCK[s_idx];
+        if (s_editing) return "^/v CHANGE REGION  ENT DONE  ESC BACK";
+        return "ENT SELECT  ^/v MOVE  ESC BACK";
+    }
     if (s_page == SettingsPage::MESH) {
         if (s_text) return "TYPE  ENT SAVE  BKSP  ESC CANCEL";
         if (s_editing) return "^/v CHANGE  ENT DONE  ESC BACK";
@@ -1726,6 +1793,19 @@ void update() {
 
     if (s_text) {
         if (keys.enter) {
+            if (s_textTarget == CLOCK_MANUAL_TARGET) {
+                s_text = false;
+                s_textTarget = -1;
+                if (!Clock::setManual(s_edit)) {
+                    SFX::play(SFX::ERROR);
+                    Display::showToast("BAD DATE / TIME", 1200);
+                } else {
+                    SFX::play(SFX::CONFIRM);
+                    Display::showToast(Clock::hasRtc() ? "TIME SAVED" :
+                                       "NO RTC BACKUP", 1200);
+                }
+                return;
+            }
             if (cur.id == 16) {
                 auto same = [](const char* a, const char* b) {
                     while (*a && *b) {
@@ -1835,13 +1915,17 @@ void update() {
         }
         if (tick) {
             s_text = false;
+            s_textTarget = -1;
             SFX::play(SFX::BACK_NAV);
             return;
         }
         for (char c : keys.word) {
             if (c < 32 || c >= 127 || c == '`') continue;
+            if (s_textTarget == CLOCK_MANUAL_TARGET &&
+                (c < '0' || c > '9')) continue;
             size_t L = strlen(s_edit);
-            if (L + 1 < sizeof(s_edit) && L < 16) {
+            size_t maxInput = s_textTarget == CLOCK_MANUAL_TARGET ? 12 : 16;
+            if (L + 1 < sizeof(s_edit) && L < maxInput) {
                 s_edit[L] = c;
                 s_edit[L + 1] = '\0';
             }
@@ -1903,6 +1987,15 @@ void update() {
         if (s_page == SettingsPage::RADIO_EDIT) {
             s_page = SettingsPage::RADIO;
             s_idx = 2; s_scroll = 0;
+            s_openMs = millis();
+            SFX::play(SFX::BACK_NAV);
+            return;
+        }
+        if (s_page == SettingsPage::CLOCK) {
+            s_page = SettingsPage::SYSTEM;
+            s_idx = SYSTEM_N - 1;
+            s_scroll = 0;
+            keepVisible(SYSTEM_N);
             s_openMs = millis();
             SFX::play(SFX::BACK_NAV);
             return;
@@ -1973,6 +2066,8 @@ void update() {
             nextScenePage = SettingsPage::SCENE_OTHER;
         else if (s_page == SettingsPage::SCENE_TREES && cur.id == 70)
             nextScenePage = SettingsPage::FLORA;
+        else if (s_page == SettingsPage::SYSTEM && cur.id == 6)
+            nextScenePage = SettingsPage::CLOCK;
         if (nextScenePage != s_page) {
             if (nextScenePage != SettingsPage::FLORA) {
                 s_sceneParentPage = s_page;
@@ -1983,6 +2078,19 @@ void update() {
             s_scroll = 0;
             s_openMs = millis();
             SFX::play(SFX::MENU_CLICK);
+        } else if (s_page == SettingsPage::CLOCK && cur.id == 0) {
+            s_edit[0] = '\0';
+            s_text = true;
+            s_textTarget = CLOCK_MANUAL_TARGET;
+            SFX::play(SFX::MENU_CLICK);
+        } else if (s_page == SettingsPage::CLOCK && cur.id == 1) {
+            if (Clock::startSync()) {
+                SFX::play(SFX::MENU_CLICK);
+                Display::showToast("TIME SYNC STARTED", 1000);
+            } else {
+                SFX::play(SFX::ERROR);
+                Display::showToast(Clock::syncLabel(), 1200);
+            }
         } else if (s_page == SettingsPage::RADIO && cur.id == 19) {
             s_resetConfirm = true;
             SFX::play(SFX::MENU_CLICK);
@@ -2055,7 +2163,10 @@ void update() {
         int next = getValue(cur) ? 0 : 1;
         if (setValue(cur, next)) {
             SFX::play(SFX::CONFIRM);
-            Display::showToast(next ? "YES" : "NO", 700);
+            if (s_page == SettingsPage::CLOCK && cur.id == 3)
+                Display::showToast(next ? "LIVE CLOCK" : "GAME CLOCK", 900);
+            else
+                Display::showToast(next ? "YES" : "NO", 700);
         }
         return;
     }
@@ -2221,6 +2332,27 @@ void draw(M5Canvas& canvas) {
         drawStatus(canvas);
         return;
     }
+    if (s_page == SettingsPage::CLOCK && s_text &&
+        s_textTarget == CLOCK_MANUAL_TARGET) {
+        const uint16_t UI_BG = 0x2145, UI_TITLE = 0xFFE0, UI_TEXT = 0xEF5D;
+        canvas.fillSprite(UI_BG);
+        canvas.setFont(&fonts::Font0);
+        canvas.setTextDatum(top_center);
+        canvas.setTextSize(2);
+        canvas.setTextColor(UI_TITLE);
+        canvas.drawString("SET LOCAL TIME", DISPLAY_W / 2, 8);
+        canvas.setTextSize(1);
+        canvas.setTextColor(UI_TEXT);
+        canvas.drawString("YYYYMMDDHHMM", DISPLAY_W / 2, 43);
+        canvas.setTextSize(2);
+        canvas.drawString(s_edit[0] ? s_edit : "____________",
+                          DISPLAY_W / 2, 62);
+        canvas.setTextSize(1);
+        canvas.drawString("24H  ENTER SAVE  ESC CANCEL",
+                          DISPLAY_W / 2, 96);
+        canvas.setTextDatum(top_left);
+        return;
+    }
 
     const uint16_t UI_BG = 0x2145, UI_PANEL = 0x3A8A, UI_TITLE = 0xFFE0;
     const uint16_t UI_TEXT = 0xEF5D, UI_DIM = 0x9CD3, UI_SEL = 0xFDB6;
@@ -2229,6 +2361,7 @@ void draw(M5Canvas& canvas) {
 
     const char* title = "PIG";
     if (s_page == SettingsPage::SYSTEM) title = "SYSTEM";
+    else if (s_page == SettingsPage::CLOCK) title = "CLOCK";
     else if (s_page == SettingsPage::FLORA) title = "FLORA";
     else if (s_page == SettingsPage::SCENE_TREES) title = "TREES";
     else if (s_page == SettingsPage::SCENE_EFFECTS) title = "EFFECTS";

@@ -230,6 +230,13 @@ struct GpsConfig {
     uint8_t mapStyle = 0;
 };
 
+static constexpr uint8_t CLOCK_TIMEZONE_COUNT = 15;
+
+struct ClockConfig {
+    uint8_t timezone = 3;
+    bool live = true;
+};
+
 // Meshtastic region presets (matches Meshtastic firmware RegionCode).
 // Stored as uint8_t in NVS.
 enum MeshRegion : uint8_t {
@@ -300,6 +307,7 @@ class Config {
 public:
     static bool init();
     static bool save();
+    static bool saveClock();
     static void applyRadioPack(uint8_t pack);
     static void resetRadio();
     // Mark the current radio config as hand-tuned: PACK in the UI flips to
@@ -312,6 +320,7 @@ public:
     static RadioConfig& radio() { return radioConfig; }
     static BleConfig& ble() { return bleConfig; }
     static GpsConfig& gps() { return gpsConfig; }
+    static ClockConfig& clock() { return clockConfig; }
     static MeshConfig& mesh() { return meshConfig; }
     static HotkeyConfig& hotkeys() { return hotkeyConfig; }
     static XferConfig& xfer() { return xferConfig; }
@@ -328,6 +337,7 @@ private:
     static RadioConfig radioConfig;
     static BleConfig bleConfig;
     static GpsConfig gpsConfig;
+    static ClockConfig clockConfig;
     static MeshConfig meshConfig;
     static HotkeyConfig hotkeyConfig;
     static XferConfig xferConfig;

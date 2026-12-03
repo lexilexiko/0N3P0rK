@@ -374,7 +374,7 @@ bool resolveHost(const char* host, IPAddress& ip, uint8_t tries) {
     return false;
 }
 
-bool joinHome(uint32_t timeoutMs, bool (*pump)()) {
+bool joinHome(uint32_t timeoutMs, bool (*pump)(), bool resolveServiceHosts) {
     if (!hasStaCreds()) return false;
 
     esp_wifi_set_promiscuous(false);
@@ -403,10 +403,12 @@ bool joinHome(uint32_t timeoutMs, bool (*pump)()) {
                 }
                 delay(50);
             }
-            IPAddress ip;
-            resolveHost("wpa-sec.stanev.org", ip, 2);
-            resolveHost("pwncrack.org", ip, 2);
-            resolveHost("api.onlinehashcrack.com", ip, 2);
+            if (resolveServiceHosts) {
+                IPAddress ip;
+                resolveHost("wpa-sec.stanev.org", ip, 2);
+                resolveHost("pwncrack.org", ip, 2);
+                resolveHost("api.onlinehashcrack.com", ip, 2);
+            }
             Serial.printf("[NET] home ip %s rssi %d\n",
                           WiFi.localIP().toString().c_str(), WiFi.RSSI());
             return true;

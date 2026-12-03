@@ -6,6 +6,7 @@
 #include <esp_heap_caps.h>
 #include "build_info.h"
 #include "core/config.h"
+#include "core/clock.h"
 #include "core/xp.h"
 #include "core/app.h"
 #include "ui/display.h"
@@ -68,6 +69,7 @@ void setup() {
     Serial.printf("[BOOT] board=%s\n", Board::modelLabel());
 
     Config::init();
+    Clock::begin();
     MeshPig::syncStoredCfg();
     XP::begin();
     M5.Display.setBrightness(Config::personality().brightness * 255 / 100);
@@ -99,6 +101,7 @@ static unsigned long s_lastHeapLog = 0;
 void loop() {
     M5Cardputer.update();
     App::loop();
+    Clock::update();
     Display::update();
     SFX::update();
     XP::tick();

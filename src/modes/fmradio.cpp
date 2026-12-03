@@ -64,6 +64,19 @@ static bool isPlayRequested() {
     return (s_request.load() & 1u) != 0;
 }
 
+static bool networkWaitAborted() {
+    return !isPlayRequested();
+}
+
+static void restoreNetwork(Net::Mode originalMode, bool joinedForRadio) {
+    if (!joinedForRadio) return;
+    Net::leaveHome();
+    if ((originalMode == Net::Mode::AP || originalMode == Net::Mode::APSTA) &&
+        !Net::setMode(originalMode)) {
+        Serial.println("[FM RADIO] failed to restore previous WiFi mode");
+    }
+}
+
 static bool trimChar(char c) {
     return c == ' ' || c == '\t' || c == '\r';
 }
@@ -236,9 +249,15 @@ static bool releaseIdleWorker() {
 }
 
 static void worker(void*) {
+    const Net::Mode originalMode = Net::cfg().mode;
+    const bool wasConnected = Net::staLinked();
+    bool joinedForRadio = false;
+
     for (;;) {
         const uint16_t job = s_request.load();
         if (!(job & 1u)) {
+            restoreNetwork(originalMode, joinedForRadio);
+            joinedForRadio = false;
             if (s_state == PLAYING || s_state == CONNECTING) s_state = STOPPED;
             releaseIdleWorker();
             continue;
@@ -250,9 +269,23 @@ static void worker(void*) {
             continue;
         }
         if (!Net::staLinked()) {
-            s_state = NO_WIFI;
-            clearRequest(job);
-            continue;
+            if (!Net::hasStaCreds()) {
+                s_state = NO_WIFI;
+                clearRequest(job);
+                continue;
+            }
+            if (!wasConnected) joinedForRadio = true;
+            if (!Net::joinHome(22000, networkWaitAborted, false)) {
+                restoreNetwork(originalMode, joinedForRadio);
+                joinedForRadio = false;
+                if (!isPlayRequested()) {
+                    s_state = STOPPED;
+                    continue;
+                }
+                s_state = NO_WIFI;
+                clearRequest(job);
+                continue;
+            }
         }
         if (ESP.getFreeHeap() < MIN_FREE_HEAP ||
             heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < MIN_LARGEST_BLOCK) {
@@ -312,7 +345,7 @@ static bool requestPlayback(bool play) {
         s_state = NO_STATIONS;
         return false;
     }
-    if (!Net::staLinked()) {
+    if (!Net::staLinked() && !Net::hasStaCreds()) {
         s_state = NO_WIFI;
         s_request.store((uint16_t)(job & ~1u));
         return false;
@@ -377,6 +410,10 @@ bool isRunning() {
 
 bool isPlaying() {
     return isPlayRequested();
+}
+
+bool isBusy() {
+    return isPlayRequested() || s_workerActive.load();
 }
 
 const char* statusText() {
