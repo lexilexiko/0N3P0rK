@@ -10,8 +10,8 @@ Chronological release notes. Historical version labels are retained as recorded.
   minimized background playback.
 - Added `/0N3P0rK/FmPig/stations.txt` for a bounded list of HTTP MP3 streams;
   the file is created automatically, and the **TASKS** manager can stop radio.
-- FM Radio now joins saved home Wi-Fi only during playback and restores the
-  previous Wi-Fi mode when stopped.
+- FM Radio joins saved home Wi-Fi only during playback and turns Wi-Fi fully
+  off when playback stops or the radio screen exits.
 - Added an FM Radio hotkey binding in settings; it is unbound by default.
 - Added **SET → SYSTEM → CLOCK** for manual time entry, one-time Wi-Fi sync,
   and LIVE / GAME clock selection. The sync determines the local UTC offset

@@ -997,8 +997,8 @@ tuner. Open **FM RADIO** beside MP3 in the root menu, or use the configurable
 FM RADIO hotkey (**SET → KEYS**, unbound by default). Opening the screen only
 reads the playlist. The
 device connects with saved home Wi-Fi only after pressing `ENTER`; the decoder
-task and audio buffers are also started then. Stopping playback restores the
-previous Wi-Fi mode.
+task and audio buffers are also started then. Stopping playback turns Wi-Fi
+fully off, even if it was already connected before starting the radio.
 
 ### Playlist
 

@@ -64,13 +64,8 @@ static bool networkWaitAborted() {
     return !isPlayRequested();
 }
 
-static void restoreNetwork(Net::Mode originalMode, bool joinedForRadio) {
-    if (!joinedForRadio) return;
+static void shutdownRadioNetwork() {
     Net::leaveHome();
-    if ((originalMode == Net::Mode::AP || originalMode == Net::Mode::APSTA) &&
-        !Net::setMode(originalMode)) {
-        Serial.println("[FM RADIO] failed to restore previous WiFi mode");
-    }
 }
 
 static bool trimChar(char c) {
@@ -238,15 +233,10 @@ static bool releaseIdleWorker() {
 }
 
 static void worker(void*) {
-    const Net::Mode originalMode = Net::cfg().mode;
-    const bool wasConnected = Net::staLinked();
-    bool joinedForRadio = false;
-
     for (;;) {
         const uint16_t job = s_request.load();
         if (!(job & 1u)) {
-            restoreNetwork(originalMode, joinedForRadio);
-            joinedForRadio = false;
+            shutdownRadioNetwork();
             if (s_state == PLAYING || s_state == CONNECTING) s_state = STOPPED;
             releaseIdleWorker();
             continue;
@@ -263,10 +253,8 @@ static void worker(void*) {
                 clearRequest(job);
                 continue;
             }
-            if (!wasConnected) joinedForRadio = true;
             if (!Net::joinHome(22000, networkWaitAborted, false)) {
-                restoreNetwork(originalMode, joinedForRadio);
-                joinedForRadio = false;
+                shutdownRadioNetwork();
                 if (!isPlayRequested()) {
                     s_state = STOPPED;
                     continue;
@@ -390,6 +378,7 @@ void start() {
 
 void stopStream() {
     requestPlayback(false);
+    shutdownRadioNetwork();
 }
 
 void stop() {
