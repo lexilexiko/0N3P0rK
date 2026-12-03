@@ -10,6 +10,7 @@
 
 #include <M5Cardputer.h>
 #include <WiFi.h>
+#include <WiFiClient.h>
 #include <WiFiUdp.h>
 #include <sys/time.h>
 #include <atomic>
@@ -22,42 +23,23 @@
 namespace Clock {
 namespace {
 
-struct Timezone {
-    const char* name;
-    const char* posix;
-};
-
-static const Timezone TIMEZONES[CLOCK_TIMEZONE_COUNT] = {
-    {"UTC", "UTC0"},
-    {"LONDON", "GMT0BST,M3.5.0/1,M10.5.0/2"},
-    {"BERLIN", "CET-1CEST,M3.5.0,M10.5.0/3"},
-    {"MOSCOW", "MSK-3"},
-    {"NEW YORK", "EST5EDT,M3.2.0,M11.1.0"},
-    {"CHICAGO", "CST6CDT,M3.2.0,M11.1.0"},
-    {"DENVER", "MST7MDT,M3.2.0,M11.1.0"},
-    {"LOS ANGELES", "PST8PDT,M3.2.0,M11.1.0"},
-    {"DUBAI", "GST-4"},
-    {"KOLKATA", "IST-5:30"},
-    {"BANGKOK", "ICT-7"},
-    {"SHANGHAI", "CST-8"},
-    {"TOKYO", "JST-9"},
-    {"SYDNEY", "AEST-10AEDT,M10.1.0,M4.1.0/3"},
-    {"AUCKLAND", "NZST-12NZDT,M9.5.0,M4.1.0/3"}
-};
-
 static constexpr time_t MIN_VALID_EPOCH = 1700000000;
 static constexpr uint32_t NTP_EPOCH_DELTA = 2208988800UL;
 static constexpr uint16_t NTP_LOCAL_PORT = 2390;
+static constexpr int16_t MIN_UTC_OFFSET_MINUTES = -12 * 60;
+static constexpr int16_t MAX_UTC_OFFSET_MINUTES = 14 * 60;
 
 enum SyncState : uint8_t {
     SYNC_IDLE,
     SYNC_CONNECTING,
+    SYNC_LOCATION_QUERYING,
     SYNC_QUERYING,
     SYNC_APPLY_PENDING,
     SYNC_SAVED,
     SYNC_VOLATILE,
     SYNC_NO_WIFI,
     SYNC_WIFI_FAILED,
+    SYNC_LOCATION_FAILED,
     SYNC_NTP_FAILED,
     SYNC_BUSY,
     SYNC_TASK_FAILED,
@@ -66,11 +48,19 @@ enum SyncState : uint8_t {
 
 static std::atomic<uint8_t> s_syncState{SYNC_IDLE};
 static std::atomic<uint32_t> s_pendingEpoch{0};
+static std::atomic<int16_t> s_pendingOffsetMinutes{0};
 static bool s_timeValid = false;
 
-static bool applyTimezoneEnvironment(uint8_t index) {
-    if (index >= CLOCK_TIMEZONE_COUNT) return false;
-    if (setenv("TZ", TIMEZONES[index].posix, 1) != 0) return false;
+static bool applyTimezoneOffset(int16_t offsetMinutes) {
+    if (offsetMinutes < MIN_UTC_OFFSET_MINUTES ||
+        offsetMinutes > MAX_UTC_OFFSET_MINUTES) return false;
+    const int absoluteMinutes = offsetMinutes < 0
+        ? -(int)offsetMinutes : (int)offsetMinutes;
+    char posixTimezone[20];
+    snprintf(posixTimezone, sizeof(posixTimezone), "UTC%c%d:%02d",
+             offsetMinutes >= 0 ? '-' : '+',
+             absoluteMinutes / 60, absoluteMinutes % 60);
+    if (setenv("TZ", posixTimezone, 1) != 0) return false;
     tzset();
     return true;
 }
@@ -115,38 +105,36 @@ static bool setSystemEpoch(time_t epoch, bool writeRtc) {
 }
 
 static bool parseManual(const char* text, time_t& epoch) {
-    if (!text || strlen(text) != 12) return false;
-    for (size_t i = 0; i < 12; ++i) {
+    if (!text || strlen(text) != 4) return false;
+    for (size_t i = 0; i < 4; ++i) {
         if (text[i] < '0' || text[i] > '9') return false;
     }
 
-    auto digits = [text](size_t at, size_t count) -> int {
-        int value = 0;
-        for (size_t i = 0; i < count; ++i)
-            value = value * 10 + (text[at + i] - '0');
-        return value;
-    };
+    const int hour = (text[0] - '0') * 10 + text[1] - '0';
+    const int minute = (text[2] - '0') * 10 + text[3] - '0';
+    if (hour > 23 || minute > 59) return false;
 
     struct tm input{};
-    input.tm_year = digits(0, 4) - 1900;
-    input.tm_mon = digits(4, 2) - 1;
-    input.tm_mday = digits(6, 2);
-    input.tm_hour = digits(8, 2);
-    input.tm_min = digits(10, 2);
+    if (!getLocalTime(input) && !readRtcLocal(input)) {
+        static const char* const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+        char monthName[4] = {__DATE__[0], __DATE__[1], __DATE__[2], '\0'};
+        const char* month = strstr(MONTHS, monthName);
+        if (!month) return false;
+        input.tm_year = atoi(__DATE__ + 7) - 1900;
+        input.tm_mon = (int)(month - MONTHS) / 3;
+        input.tm_mday = atoi(__DATE__ + 4);
+    }
+    input.tm_hour = hour;
+    input.tm_min = minute;
     input.tm_sec = 0;
     input.tm_isdst = -1;
     if (!isValidDateTime(input)) return false;
 
-    struct tm expected = input;
     epoch = mktime(&input);
     if (epoch < MIN_VALID_EPOCH) return false;
     struct tm normalized{};
     if (!localtime_r(&epoch, &normalized)) return false;
-    return normalized.tm_year == expected.tm_year &&
-           normalized.tm_mon == expected.tm_mon &&
-           normalized.tm_mday == expected.tm_mday &&
-           normalized.tm_hour == expected.tm_hour &&
-           normalized.tm_min == expected.tm_min;
+    return normalized.tm_hour == hour && normalized.tm_min == minute;
 }
 
 static bool queryNtp(time_t& epoch) {
@@ -201,6 +189,82 @@ static bool queryNtp(time_t& epoch) {
     return received;
 }
 
+static bool readHttpLine(WiFiClient& client, char* out, size_t capacity) {
+    if (!out || capacity < 2) return false;
+    size_t length = 0;
+    const uint32_t deadline = millis() + 5000;
+    while ((int32_t)(deadline - millis()) > 0) {
+        while (client.available()) {
+            const int c = client.read();
+            if (c < 0) break;
+            if (c == '\n') {
+                out[length] = '\0';
+                return true;
+            }
+            if (c != '\r' && length + 1 < capacity)
+                out[length++] = (char)c;
+        }
+        if (!client.connected() && !client.available()) break;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    out[length] = '\0';
+    return false;
+}
+
+static bool queryIpTimezoneOffset(int16_t& offsetMinutes) {
+    static const char* const host = "ip-api.com";
+    IPAddress address;
+    if (!WiFi.hostByName(host, address) || address == IPAddress())
+        return false;
+
+    WiFiClient client;
+    client.setTimeout(5000);
+    if (!client.connect(address, 80)) return false;
+    client.print(
+        "GET /line/?fields=status,offset HTTP/1.1\r\n"
+        "Host: ip-api.com\r\n"
+        "Connection: close\r\n"
+        "User-Agent: 0N3P0rK\r\n\r\n");
+
+    char line[96];
+    bool ok = readHttpLine(client, line, sizeof(line)) &&
+              strncmp(line, "HTTP/1.", 7) == 0 &&
+              strstr(line, " 200 ") != nullptr;
+    uint8_t headerLines = 0;
+    while (ok && headerLines < 24) {
+        if (!readHttpLine(client, line, sizeof(line))) {
+            ok = false;
+            break;
+        }
+        ++headerLines;
+        if (line[0] == '\0') break;
+    }
+    if (!ok || line[0] != '\0') {
+        client.stop();
+        return false;
+    }
+
+    char status[24];
+    char offsetText[24];
+    if (!readHttpLine(client, status, sizeof(status)) ||
+        strcmp(status, "success") != 0 ||
+        !readHttpLine(client, offsetText, sizeof(offsetText))) {
+        client.stop();
+        return false;
+    }
+    client.stop();
+
+    char* end = nullptr;
+    const long offsetSeconds = strtol(offsetText, &end, 10);
+    if (!end || *end != '\0' || offsetSeconds % 60 != 0)
+        return false;
+    const long minutes = offsetSeconds / 60;
+    if (minutes < MIN_UTC_OFFSET_MINUTES ||
+        minutes > MAX_UTC_OFFSET_MINUTES) return false;
+    offsetMinutes = (int16_t)minutes;
+    return true;
+}
+
 static void restoreNetwork(Net::Mode originalMode, bool changedNetwork) {
     if (!changedNetwork) return;
     Net::leaveHome();
@@ -225,6 +289,15 @@ static void syncWorker(void*) {
         }
     }
 
+    s_syncState.store(SYNC_LOCATION_QUERYING);
+    int16_t offsetMinutes = 0;
+    if (!queryIpTimezoneOffset(offsetMinutes)) {
+        restoreNetwork(originalMode, joinedForSync);
+        s_syncState.store(SYNC_LOCATION_FAILED);
+        vTaskDelete(nullptr);
+        return;
+    }
+
     s_syncState.store(SYNC_QUERYING);
     time_t epoch = 0;
     const bool received = queryNtp(epoch);
@@ -237,6 +310,7 @@ static void syncWorker(void*) {
     }
 
     s_pendingEpoch.store((uint32_t)epoch);
+    s_pendingOffsetMinutes.store(offsetMinutes);
     s_syncState.store(SYNC_APPLY_PENDING);
     vTaskDelete(nullptr);
 }
@@ -245,8 +319,10 @@ static void syncWorker(void*) {
 
 bool begin() {
     ClockConfig& config = Config::clock();
-    if (config.timezone >= CLOCK_TIMEZONE_COUNT) config.timezone = 3;
-    if (!applyTimezoneEnvironment(config.timezone)) return false;
+    if (config.timezoneOffsetMinutes < MIN_UTC_OFFSET_MINUTES ||
+        config.timezoneOffsetMinutes > MAX_UTC_OFFSET_MINUTES)
+        config.timezoneOffsetMinutes = 0;
+    if (!applyTimezoneOffset(config.timezoneOffsetMinutes)) return false;
 
     struct tm rtcTime{};
     if (readRtcLocal(rtcTime)) {
@@ -254,8 +330,13 @@ bool begin() {
         time_t epoch = mktime(&rtcTime);
         s_timeValid = epoch >= MIN_VALID_EPOCH && setSystemEpoch(epoch, false);
     } else {
-        const time_t systemEpoch = time(nullptr);
-        s_timeValid = systemEpoch >= MIN_VALID_EPOCH;
+        const uint32_t savedEpoch = config.savedEpoch;
+        if (savedEpoch >= (uint32_t)MIN_VALID_EPOCH) {
+            s_timeValid = setSystemEpoch((time_t)savedEpoch, false);
+        } else {
+            const time_t systemEpoch = time(nullptr);
+            s_timeValid = systemEpoch >= MIN_VALID_EPOCH;
+        }
     }
     return true;
 }
@@ -274,52 +355,24 @@ bool hasRtc() {
     return M5.Rtc.isEnabled() && !M5.Rtc.getVoltLow();
 }
 
-uint8_t timezoneCount() {
-    return CLOCK_TIMEZONE_COUNT;
-}
-
-const char* timezoneName(uint8_t index) {
-    if (index >= CLOCK_TIMEZONE_COUNT) return "UTC";
-    return TIMEZONES[index].name;
-}
-
-bool setTimezone(uint8_t index) {
-    if (index >= CLOCK_TIMEZONE_COUNT ||
-        s_syncState.load() == SYNC_CONNECTING ||
-        s_syncState.load() == SYNC_QUERYING ||
-        s_syncState.load() == SYNC_APPLY_PENDING) {
-        return false;
-    }
-    const uint8_t previousTimezone = Config::clock().timezone;
-    const time_t epoch = time(nullptr);
-    if (!applyTimezoneEnvironment(index)) return false;
-
-    Config::clock().timezone = index;
-    if (!Config::saveClock()) {
-        Config::clock().timezone = previousTimezone;
-        if (!applyTimezoneEnvironment(previousTimezone))
-            Serial.println("[CLOCK] failed to restore previous timezone");
-        return false;
-    }
-
-    struct tm local{};
-    if (epoch >= MIN_VALID_EPOCH && localtime_r(&epoch, &local) &&
-        M5.Rtc.isEnabled()) {
-        M5.Rtc.setDateTime(&local);
-    }
-    return true;
-}
-
-bool setManual(const char* compactDateTime) {
-    if (isSyncing()) return false;
+ManualSetResult setManual(const char* compactDateTime) {
+    if (isSyncing()) return ManualSetResult::BUSY;
     time_t epoch = 0;
-    if (!parseManual(compactDateTime, epoch)) return false;
-    return setSystemEpoch(epoch, true);
+    if (!parseManual(compactDateTime, epoch))
+        return ManualSetResult::INVALID_INPUT;
+    if (!setSystemEpoch(epoch, true)) return ManualSetResult::APPLY_FAILED;
+    Config::clock().savedEpoch = (uint32_t)epoch;
+    if (!Config::saveClock()) {
+        Serial.println("[CLOCK] failed to persist manually set time");
+        return ManualSetResult::SAVE_FAILED;
+    }
+    return ManualSetResult::OK;
 }
 
 bool startSync() {
     const uint8_t state = s_syncState.load();
-    if (state == SYNC_CONNECTING || state == SYNC_QUERYING ||
+    if (state == SYNC_CONNECTING || state == SYNC_LOCATION_QUERYING ||
+        state == SYNC_QUERYING ||
         state == SYNC_APPLY_PENDING) {
         return false;
     }
@@ -334,7 +387,7 @@ bool startSync() {
     }
 
     s_syncState.store(SYNC_CONNECTING);
-    if (xTaskCreate(syncWorker, "clock_ntp", 4096, nullptr, 1, nullptr) != pdPASS) {
+    if (xTaskCreate(syncWorker, "clock_ntp", 6144, nullptr, 1, nullptr) != pdPASS) {
         s_syncState.store(SYNC_TASK_FAILED);
         return false;
     }
@@ -345,9 +398,25 @@ void update() {
     if (s_syncState.load() != SYNC_APPLY_PENDING) return;
 
     const time_t epoch = (time_t)s_pendingEpoch.load();
+    const int16_t offsetMinutes = s_pendingOffsetMinutes.load();
+    const int16_t previousOffsetMinutes = Config::clock().timezoneOffsetMinutes;
+    if (!applyTimezoneOffset(offsetMinutes)) {
+        s_syncState.store(SYNC_SET_FAILED);
+        Display::showToast("TIME ZONE FAILED", 1400);
+        return;
+    }
     if (!setSystemEpoch(epoch, true)) {
+        applyTimezoneOffset(previousOffsetMinutes);
         s_syncState.store(SYNC_SET_FAILED);
         Display::showToast("TIME SET FAILED", 1200);
+        return;
+    }
+    Config::clock().timezoneOffsetMinutes = offsetMinutes;
+    Config::clock().savedEpoch = (uint32_t)epoch;
+    if (!Config::saveClock()) {
+        s_syncState.store(SYNC_SET_FAILED);
+        Display::showToast("TIME SAVE FAILED", 1200);
+        Serial.println("[CLOCK] failed to persist synchronized time");
         return;
     }
 
@@ -362,19 +431,22 @@ void update() {
 
 bool isSyncing() {
     const uint8_t state = s_syncState.load();
-    return state == SYNC_CONNECTING || state == SYNC_QUERYING ||
+    return state == SYNC_CONNECTING || state == SYNC_LOCATION_QUERYING ||
+           state == SYNC_QUERYING ||
            state == SYNC_APPLY_PENDING;
 }
 
 const char* syncLabel() {
     switch (s_syncState.load()) {
         case SYNC_CONNECTING: return "CONNECTING";
-        case SYNC_QUERYING: return "CHECKING";
+        case SYNC_LOCATION_QUERYING: return "LOCATION";
+        case SYNC_QUERYING: return "NTP SYNC";
         case SYNC_APPLY_PENDING: return "SAVING";
         case SYNC_SAVED: return "SYNCED";
         case SYNC_VOLATILE: return "NO RTC";
         case SYNC_NO_WIFI: return "SET WIFI";
         case SYNC_WIFI_FAILED: return "WIFI FAIL";
+        case SYNC_LOCATION_FAILED: return "LOCATION FAIL";
         case SYNC_NTP_FAILED: return "NTP FAIL";
         case SYNC_BUSY: return "STOP RADIO";
         case SYNC_TASK_FAILED: return "NO MEMORY";

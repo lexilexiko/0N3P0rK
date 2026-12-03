@@ -31,11 +31,10 @@ static constexpr uint8_t MAX_STATIONS = 12;
 static constexpr size_t PCM_BUFFER_FRAMES = 768;
 static constexpr uint8_t PCM_BUFFER_COUNT = 3;
 static constexpr uint8_t RADIO_CHANNEL = 0;
-static constexpr uint32_t MIN_FREE_HEAP = 65000;
-static constexpr uint32_t MIN_LARGEST_BLOCK = 45000;
 
 enum State : uint8_t {
     STOPPED,
+    READY,
     CONNECTING,
     PLAYING,
     NO_WIFI,
@@ -53,12 +52,9 @@ static volatile State s_state = STOPPED;
 static bool s_running = false;
 static std::atomic<bool> s_workerActive{false};
 static std::atomic<uint16_t> s_request{0};
-static bool s_leftWas = false;
-static bool s_rightWas = false;
-static bool s_volumeDownWas = false;
-static bool s_volumeUpWas = false;
 static bool s_enterWas = false;
 static bool s_escWas = false;
+static uint8_t s_keyWas = 0;
 
 static bool isPlayRequested() {
     return (s_request.load() & 1u) != 0;
@@ -79,13 +75,6 @@ static void restoreNetwork(Net::Mode originalMode, bool joinedForRadio) {
 
 static bool trimChar(char c) {
     return c == ' ' || c == '\t' || c == '\r';
-}
-
-static bool keyPressed(char key, bool& wasPressed) {
-    const bool pressed = M5Cardputer.Keyboard.isKeyPressed(key);
-    const bool justPressed = pressed && !wasPressed;
-    wasPressed = pressed;
-    return justPressed;
 }
 
 static bool addStation(char* line) {
@@ -165,7 +154,7 @@ static void loadStations() {
     }
     file.close();
 
-    s_state = s_stationCount ? STOPPED : NO_STATIONS;
+    s_state = s_stationCount ? READY : NO_STATIONS;
     Serial.printf("[FM RADIO] loaded %u station(s), ignored %u row(s)\n",
                   (unsigned)s_stationCount, (unsigned)invalidRows);
 }
@@ -287,13 +276,6 @@ static void worker(void*) {
                 continue;
             }
         }
-        if (ESP.getFreeHeap() < MIN_FREE_HEAP ||
-            heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < MIN_LARGEST_BLOCK) {
-            s_state = LOW_MEMORY;
-            clearRequest(job);
-            continue;
-        }
-
         const uint8_t stationIndex = (uint8_t)((job >> 1) % s_stationCount);
         SFX::setMp3Muted(true);
         bool opened = false;
@@ -314,10 +296,20 @@ static void worker(void*) {
                     decoder.stop();
                 } else {
                     s_state = LOW_MEMORY;
+                    Serial.printf("[FM RADIO] decoder start failed, heap=%u largest=%u\n",
+                                  (unsigned)ESP.getFreeHeap(),
+                                  (unsigned)heap_caps_get_largest_free_block(
+                                      MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
                     clearRequest(job);
                 }
                 output.stop();
                 buffer.close();
+            } else if (!opened && s_request.load() == job) {
+                Serial.printf("[FM RADIO] stream open failed: %s, heap=%u largest=%u\n",
+                              s_stations[stationIndex].url,
+                              (unsigned)ESP.getFreeHeap(),
+                              (unsigned)heap_caps_get_largest_free_block(
+                                  MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
             }
             stream.close();
         }
@@ -350,19 +342,16 @@ static bool requestPlayback(bool play) {
         s_request.store((uint16_t)(job & ~1u));
         return false;
     }
-    if (ESP.getFreeHeap() < MIN_FREE_HEAP ||
-        heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < MIN_LARGEST_BLOCK) {
-        s_state = LOW_MEMORY;
-        s_request.store((uint16_t)(job & ~1u));
-        return false;
-    }
-
     s_state = CONNECTING;
     bool expected = false;
     if (s_workerActive.compare_exchange_strong(expected, true)) {
         if (xTaskCreate(worker, "fm_radio", 8192, nullptr, 1, nullptr) != pdPASS) {
             s_workerActive.store(false);
             s_state = LOW_MEMORY;
+            Serial.printf("[FM RADIO] worker task allocation failed, heap=%u largest=%u\n",
+                          (unsigned)ESP.getFreeHeap(),
+                          (unsigned)heap_caps_get_largest_free_block(
+                              MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
             clearRequest(job);
             return false;
         }
@@ -372,8 +361,13 @@ static bool requestPlayback(bool play) {
 
 static void changeStation(int delta) {
     if (!s_stationCount) return;
+    const bool playing = isPlayRequested();
     s_station = (uint8_t)((s_station + s_stationCount + delta) % s_stationCount);
-    requestPlayback(isPlayRequested());
+    if (playing) {
+        requestPlayback(true);
+    } else {
+        s_request.store((uint16_t)(s_station << 1));
+    }
 }
 
 }  // namespace
@@ -384,8 +378,7 @@ void start() {
         if (!s_workerActive.load()) loadStations();
         s_station = 0;
         s_volume = 70;
-        s_leftWas = s_rightWas = false;
-        s_volumeDownWas = s_volumeUpWas = false;
+        s_keyWas = 0;
         s_enterWas = false;
         s_escWas = keyEsc();
     } else if (!isPlaying() && !s_workerActive.load()) {
@@ -419,26 +412,45 @@ bool isBusy() {
 const char* statusText() {
     switch (s_state) {
         case CONNECTING: return "CONNECTING";
-        case PLAYING: return "PLAYING";
+        case PLAYING: return "PLAY";
+        case READY: return "READY";
+        case STOPPED: return "STOP";
         case NO_WIFI: return "CONNECT HOME WIFI";
         case NO_SD: return "INSERT SD CARD";
         case NO_STATIONS: return "ADD STATIONS";
         case LOW_MEMORY: return "LOW MEMORY";
         case STREAM_ERROR: return "STREAM ERROR";
-        case STOPPED:
         default: return "STOPPED";
     }
 }
 
 void update() {
     if (!s_running) return;
-    if (keyPressed('[', s_leftWas)) changeStation(-1);
-    if (keyPressed(']', s_rightWas)) changeStation(1);
-    if (keyPressed('-', s_volumeDownWas)) {
-        if (s_volume >= 10) s_volume -= 10;
-    }
-    if (keyPressed('=', s_volumeUpWas)) {
-        if (s_volume <= 90) s_volume += 10;
+    for (uint8_t i = 0; i < 5; ++i) {
+        const uint8_t bit = (uint8_t)(1u << i);
+        const bool down = M5Cardputer.Keyboard.isKeyPressed((char)('1' + i));
+        if (down && !(s_keyWas & bit)) {
+            s_keyWas |= bit;
+            switch (i) {
+                case 0:
+                    if (s_volume >= 10) s_volume -= 10;
+                    break;
+                case 1:
+                    changeStation(-1);
+                    break;
+                case 2:
+                    requestPlayback(!isPlayRequested());
+                    break;
+                case 3:
+                    changeStation(1);
+                    break;
+                case 4:
+                    if (s_volume <= 90) s_volume += 10;
+                    break;
+            }
+        } else if (!down) {
+            s_keyWas &= (uint8_t)~bit;
+        }
     }
 
     const bool enterDown = M5Cardputer.Keyboard.keysState().enter;
@@ -499,7 +511,8 @@ void draw(M5Canvas& canvas) {
     canvas.drawString(stationCount, DISPLAY_W / 2, 45);
 
     canvas.setTextColor(s_state == PLAYING ? UiStyle::GREEN :
-                        s_state == STOPPED ? UiStyle::DIM : UiStyle::GOLD);
+                        (s_state == READY || s_state == STOPPED) ?
+                            UiStyle::DIM : UiStyle::GOLD);
     canvas.drawString(statusText(), DISPLAY_W / 2, 62);
 
     canvas.setTextColor(UiStyle::TEXT);
@@ -508,7 +521,7 @@ void draw(M5Canvas& canvas) {
     canvas.drawString(volumeText, DISPLAY_W / 2, 78);
 
     canvas.setTextColor(UiStyle::DIM);
-    canvas.drawString("[ ] STATION   ENTER PLAY/STOP   - / = VOLUME",
+    canvas.drawString("1-/5+ VOL  2< 4> STATION  3 PLAY/STOP",
                       DISPLAY_W / 2, 98);
     canvas.setTextDatum(top_left);
 }

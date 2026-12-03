@@ -192,7 +192,7 @@ static const char* const H_MP3[] = {
 };
 static const char* const H_FM_RADIO[] = {
     "STREAM PLAYLIST  /0N3P0rK/FmPig/",
-    "ENTER PLAY/STOP  BACKSPACE MINIMIZES"
+    "1-/5+ VOL  2< 4> STATION  3 PLAY/STOP"
 };
 static const char* const H_INSPECT[] = {
     "READS OUR HANDSHAKES.",

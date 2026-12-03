@@ -789,17 +789,21 @@ Meshtastic router.
 
 Open **SET → SYSTEM → CLOCK** for time settings:
 
-- **SET TIME** accepts local time as `YYYYMMDDHHMM`.
+- **SET TIME** accepts local time as `HHMM` and keeps the current date.
 - **SYNC WIFI** performs a one-time network time sync when selected; Wi-Fi is
   not kept on just for the clock.
-- **REGION** selects the time zone, including its daylight-saving rules.
+- The sync detects the local UTC offset from the internet connection's public
+  IP address; no city or time-zone setting is needed. IP-based location may be
+  approximate, for example when using a VPN.
 - **CLOCK** switches between **LIVE** time and the **GAME** clock. In LIVE
   mode and with sky mode set to AUTO, the farm day/night scene follows local
   time as well as showing it in the HUD; GAME keeps the existing accelerated
   farm cycle.
 
-The clock uses the device RTC when available. Without RTC backup, a manually
-set or synchronized time remains valid only until the device loses power.
+The clock uses the device RTC when available. If RTC backup is unavailable, the
+last manually set or synchronized time is restored from NVS after reboot; time
+spent powered off cannot be counted without a battery-backed RTC.
+Before the first successful Wi-Fi sync, local time uses UTC.
 
 ### LED indicator
 
@@ -985,7 +989,8 @@ other services (capture, XFER, portal) and press `3` again.
 
 FM Radio plays internet radio streams; the Cardputer does not have an analog FM
 tuner. Open **FM RADIO** beside MP3 in the root menu, or use the configurable
-`M` hotkey (**SET → KEYS**). Opening the screen only reads the playlist. The
+FM RADIO hotkey (**SET → KEYS**, unbound by default). Opening the screen only
+reads the playlist. The
 device connects with saved home Wi-Fi only after pressing `ENTER`; the decoder
 task and audio buffers are also started then. Stopping playback restores the
 previous Wi-Fi mode.
@@ -1013,14 +1018,15 @@ player. Reopen **FM RADIO** after editing the playlist to reload it.
 
 | Key | Action |
 | --- | --- |
-| `ENTER` | Play / Stop |
-| `[` / `]` | Previous / next station |
-| `-` / `=` | Volume down / up |
+| `1` / `5` | Volume down / up |
+| `2` / `4` | Previous / next station |
+| `3` or `ENTER` | Play / Stop |
 | `Backspace` | Minimize; audio keeps playing |
 | `ESC` | Stop and exit |
 
 While minimized, `ESC` opens the menu without stopping playback; select
-**TASKS** and stop **FM RADIO** there. The `M` hotkey restores the radio screen.
+**TASKS** and stop **FM RADIO** there. The configured FM RADIO hotkey restores
+the radio screen.
 Leaving for MP3 stops FM playback so both players do not compete for the
 speaker.
 

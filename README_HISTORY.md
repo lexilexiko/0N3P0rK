@@ -12,9 +12,13 @@ Chronological release notes. Historical version labels are retained as recorded.
   the file is created automatically, and the **TASKS** manager can stop radio.
 - FM Radio now joins saved home Wi-Fi only during playback and restores the
   previous Wi-Fi mode when stopped.
-- Added a configurable `M` hotkey for FM Radio.
+- Added an FM Radio hotkey binding in settings; it is unbound by default.
 - Added **SET → SYSTEM → CLOCK** for manual time entry, one-time Wi-Fi sync,
-  regional time zones, and LIVE / GAME clock selection.
+  and LIVE / GAME clock selection. The sync determines the local UTC offset
+  from the internet connection's public IP.
+- Manual clock entry now takes only `HHMM`; the last set or synced time is
+  restored from NVS if RTC backup is unavailable, with distinct errors for
+  invalid input, clock application, and storage failures.
 
 ## Version history
 

@@ -108,7 +108,6 @@ static const uint8_t SYSTEM_N = sizeof(SYSTEM) / sizeof(SYSTEM[0]);
 static const Item CLOCK_ITEMS[] = {
     {"SET TIME",  Kind::ACTION, 0, 0, 0, 0},
     {"SYNC WIFI", Kind::ACTION, 1, 0, 0, 0},
-    {"REGION",    Kind::VALUE,  2, 0, CLOCK_TIMEZONE_COUNT - 1, 1},
     {"CLOCK",     Kind::TOGGLE, 3, 0, 1, 1},
 };
 static const uint8_t CLOCK_ITEMS_N = sizeof(CLOCK_ITEMS) / sizeof(CLOCK_ITEMS[0]);
@@ -401,10 +400,9 @@ static const char* const H_SYSTEM[] = {
     "REAL TIME AND FARM CLOCK OPTIONS."
 };
 static const char* const H_CLOCK[] = {
-    "TYPE YYYYMMDDHHMM. ENTER TO SET LOCAL TIME.",
+    "TYPE HHMM. ENTER TO SET LOCAL TIME.",
     "ONE-TIME INTERNET SYNC. WIFI IS NOT KEPT ON.",
-    "REGION TIMEZONE WITH DAYLIGHT SAVING RULES.",
-    "REAL TIME AND LIVE SKY OR GAME CLOCK."
+    "LIVE TIME OR ACCELERATED GAME CLOCK."
 };
 static const char* const H_RADIO[] = {
     "RADIO PRESET.",
@@ -651,13 +649,8 @@ static int getValue(const Item& it) {
     PersonalityConfig& p = Config::personality();
     RadioConfig& r = Config::radio();
     BleConfig& b = Config::ble();
-    if (s_page == SettingsPage::CLOCK) {
-        switch (it.id) {
-            case 2: return Config::clock().timezone;
-            case 3: return Config::clock().live ? 1 : 0;
-            default: return 0;
-        }
-    }
+    if (s_page == SettingsPage::CLOCK && it.id == 3)
+        return Config::clock().live ? 1 : 0;
     if (s_page == SettingsPage::FLORA) {
         switch (it.id) {
             case 30: return p.fruitTreeCount;
@@ -860,9 +853,7 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
     }
     char raw[20];
     raw[0] = '\0';
-    if (s_page == SettingsPage::CLOCK && it.id == 2) {
-        strncpy(raw, Clock::timezoneName((uint8_t)getValue(it)), sizeof(raw) - 1);
-    } else if (isSceneSettingsPage()) {
+    if (isSceneSettingsPage()) {
         if (it.id == 1) strncpy(raw, skinName((uint8_t)getValue(it)), sizeof(raw) - 1);
         else if (it.id == 2) strncpy(raw, seasonName((uint8_t)getValue(it)), sizeof(raw) - 1);
         else if (it.id == 3) strncpy(raw, skyName((uint8_t)getValue(it)), sizeof(raw) - 1);
@@ -1103,25 +1094,15 @@ static bool setValue(const Item& it, int v) {
     if (v < it.minV) v = it.maxV;
     if (v > it.maxV) v = it.minV;
 
-    if (s_page == SettingsPage::CLOCK) {
-        if (it.id == 2) {
-            if (!Clock::setTimezone((uint8_t)v)) {
-                Display::showToast("CLOCK SAVE FAIL", 1000);
-                return false;
-            }
-            return true;
+    if (s_page == SettingsPage::CLOCK && it.id == 3) {
+        const bool previous = Config::clock().live;
+        Config::clock().live = v != 0;
+        if (!Config::saveClock()) {
+            Config::clock().live = previous;
+            Display::showToast("CLOCK SAVE FAIL", 1000);
+            return false;
         }
-        if (it.id == 3) {
-            const bool previous = Config::clock().live;
-            Config::clock().live = v != 0;
-            if (!Config::saveClock()) {
-                Config::clock().live = previous;
-                Display::showToast("CLOCK SAVE FAIL", 1000);
-                return false;
-            }
-            return true;
-        }
-        return false;
+        return true;
     }
 
     if (s_page == SettingsPage::FLORA) {
@@ -1550,10 +1531,9 @@ const char* bottomHint() {
     const bool showHelp = ((millis() - s_openMs) % 7500u) < 5000u;
     if (s_page == SettingsPage::CLOCK && s_text &&
         s_textTarget == CLOCK_MANUAL_TARGET)
-        return "TYPE YYYYMMDDHHMM  ENT SAVE  ESC CANCEL";
+        return "4 DIGITS HHMM  ENT SAVE  ESC CANCEL";
     if (s_page == SettingsPage::CLOCK) {
         if (showHelp && s_idx < CLOCK_ITEMS_N) return H_CLOCK[s_idx];
-        if (s_editing) return "^/v CHANGE REGION  ENT DONE  ESC BACK";
         return "ENT SELECT  ^/v MOVE  ESC BACK";
     }
     if (s_page == SettingsPage::MESH) {
@@ -1796,13 +1776,28 @@ void update() {
             if (s_textTarget == CLOCK_MANUAL_TARGET) {
                 s_text = false;
                 s_textTarget = -1;
-                if (!Clock::setManual(s_edit)) {
+                const Clock::ManualSetResult result = Clock::setManual(s_edit);
+                if (result != Clock::ManualSetResult::OK) {
                     SFX::play(SFX::ERROR);
-                    Display::showToast("BAD DATE / TIME", 1200);
+                    switch (result) {
+                        case Clock::ManualSetResult::BUSY:
+                            Display::showToast("CLOCK BUSY", 1200);
+                            break;
+                        case Clock::ManualSetResult::INVALID_INPUT:
+                            Display::showToast("INVALID HHMM", 1400);
+                            break;
+                        case Clock::ManualSetResult::APPLY_FAILED:
+                            Display::showToast("TIME APPLY FAILED", 1400);
+                            break;
+                        case Clock::ManualSetResult::SAVE_FAILED:
+                            Display::showToast("TIME SAVE FAILED", 1400);
+                            break;
+                        case Clock::ManualSetResult::OK:
+                            break;
+                    }
                 } else {
                     SFX::play(SFX::CONFIRM);
-                    Display::showToast(Clock::hasRtc() ? "TIME SAVED" :
-                                       "NO RTC BACKUP", 1200);
+                    Display::showToast("TIME SAVED", 1200);
                 }
                 return;
             }
@@ -1924,7 +1919,7 @@ void update() {
             if (s_textTarget == CLOCK_MANUAL_TARGET &&
                 (c < '0' || c > '9')) continue;
             size_t L = strlen(s_edit);
-            size_t maxInput = s_textTarget == CLOCK_MANUAL_TARGET ? 12 : 16;
+            size_t maxInput = s_textTarget == CLOCK_MANUAL_TARGET ? 4 : 16;
             if (L + 1 < sizeof(s_edit) && L < maxInput) {
                 s_edit[L] = c;
                 s_edit[L + 1] = '\0';
@@ -2343,7 +2338,7 @@ void draw(M5Canvas& canvas) {
         canvas.drawString("SET LOCAL TIME", DISPLAY_W / 2, 8);
         canvas.setTextSize(1);
         canvas.setTextColor(UI_TEXT);
-        canvas.drawString("YYYYMMDDHHMM", DISPLAY_W / 2, 43);
+        canvas.drawString("HHMM (24H)", DISPLAY_W / 2, 43);
         canvas.setTextSize(2);
         canvas.drawString(s_edit[0] ? s_edit : "____________",
                           DISPLAY_W / 2, 62);

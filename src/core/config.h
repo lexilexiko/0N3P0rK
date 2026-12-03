@@ -230,11 +230,10 @@ struct GpsConfig {
     uint8_t mapStyle = 0;
 };
 
-static constexpr uint8_t CLOCK_TIMEZONE_COUNT = 15;
-
 struct ClockConfig {
-    uint8_t timezone = 3;
+    int16_t timezoneOffsetMinutes = 0;
     bool live = true;
+    uint32_t savedEpoch = 0;
 };
 
 // Meshtastic region presets (matches Meshtastic firmware RegionCode).
@@ -289,11 +288,11 @@ struct MeshConfig {
 
 static const uint8_t HOTKEY_COUNT = 22;
 // 0-9 old binds; 10-16 empty; 17 = SNAP; 18 = DESK; 19 = GPS; 20 = MESH;
-// 21 = FM RADIO.
+// 21 = FM RADIO (unbound by default).
 struct HotkeyConfig {
     char key[HOTKEY_COUNT] = {
         'a', 'l', 'p', 'e', 'b', 'i', 's', 'h', 'r', 'f',
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'm'
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     };
 };
 static const uint8_t HOTKEY_RADIO = 8;

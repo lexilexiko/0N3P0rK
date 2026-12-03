@@ -166,9 +166,13 @@ bool Config::init() {
     if (g.mapStyle >= GPS_MAP_STYLE_N) g.mapStyle = 0;
 
     ClockConfig& clock = clockConfig;
-    clock.timezone = s_prefs.getUChar("clkzone", clock.timezone);
-    if (clock.timezone >= CLOCK_TIMEZONE_COUNT) clock.timezone = 3;
+    clock.timezoneOffsetMinutes =
+        s_prefs.getShort("clkoff", clock.timezoneOffsetMinutes);
+    if (clock.timezoneOffsetMinutes < -12 * 60 ||
+        clock.timezoneOffsetMinutes > 14 * 60)
+        clock.timezoneOffsetMinutes = 0;
     clock.live = s_prefs.getBool("clklive", clock.live);
+    clock.savedEpoch = s_prefs.getUInt("clktime", clock.savedEpoch);
 
     // Mesh (Meshtastic SX1262 direct) config
     MeshConfig& mc = meshConfig;
@@ -218,8 +222,6 @@ bool Config::init() {
             hotkeyConfig.key[i] = hotReserved(c) ? 0 : c;
         }
     }
-
-
     {
         XferConfig& x = xferConfig;
         String xs = s_prefs.getString("xferssid", x.ssid);
@@ -395,8 +397,9 @@ bool Config::save() {
     s_prefs.putUChar("gpsmap", g.mapStyle);
 
     const ClockConfig& clock = clockConfig;
-    s_prefs.putUChar("clkzone", clock.timezone);
+    s_prefs.putShort("clkoff", clock.timezoneOffsetMinutes);
     s_prefs.putBool("clklive", clock.live);
+    s_prefs.putUInt("clktime", clock.savedEpoch);
 
     // Mesh config save
     const MeshConfig& mc = meshConfig;
@@ -428,9 +431,11 @@ bool Config::save() {
 
 bool Config::saveClock() {
     if (!initialized) init();
-    const size_t zoneBytes = s_prefs.putUChar("clkzone", clockConfig.timezone);
+    const size_t offsetBytes =
+        s_prefs.putShort("clkoff", clockConfig.timezoneOffsetMinutes);
     const size_t liveBytes = s_prefs.putBool("clklive", clockConfig.live);
-    return zoneBytes > 0 && liveBytes > 0;
+    const size_t timeBytes = s_prefs.putUInt("clktime", clockConfig.savedEpoch);
+    return offsetBytes > 0 && liveBytes > 0 && timeBytes > 0;
 }
 
 void Config::setPersonality(const PersonalityConfig& cfg) {

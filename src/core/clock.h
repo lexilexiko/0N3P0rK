@@ -6,15 +6,20 @@
 
 namespace Clock {
 
+enum class ManualSetResult : uint8_t {
+    OK,
+    BUSY,
+    INVALID_INPUT,
+    APPLY_FAILED,
+    SAVE_FAILED
+};
+
 bool begin();
 bool isLiveMode();
 bool getLocalTime(struct tm& value);
 bool hasRtc();
 
-uint8_t timezoneCount();
-const char* timezoneName(uint8_t index);
-bool setTimezone(uint8_t index);
-bool setManual(const char* compactDateTime);
+ManualSetResult setManual(const char* compactDateTime);
 bool startSync();
 void update();
 bool isSyncing();
