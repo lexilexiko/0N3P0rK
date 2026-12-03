@@ -21,6 +21,7 @@ bool hasRtc();
 
 ManualSetResult setManual(const char* compactDateTime);
 bool startSync();
+bool cancelSync();
 void update();
 bool isSyncing();
 const char* syncLabel();

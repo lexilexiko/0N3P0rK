@@ -20,7 +20,11 @@ Chronological release notes. Historical version labels are retained as recorded.
   restored from NVS if RTC backup is unavailable, with distinct errors for
   invalid input, clock application, and storage failures.
 - Clock synchronization now shuts Wi-Fi down after success or failure.
+- Leaving the CLOCK settings page shuts Wi-Fi down; an in-progress sync is
+  cancelled. A detected IP time zone is saved even if NTP is unavailable.
 - The farm bottom bar shows compact badges for currently active services.
+- **TASKS** now puts **STOP ALL** first and includes a **SPEAKER** reset row,
+  showing the approximate heap released by the audio driver.
 
 ## Version history
 

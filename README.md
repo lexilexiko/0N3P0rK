@@ -791,10 +791,13 @@ Open **SET → SYSTEM → CLOCK** for time settings:
 
 - **SET TIME** accepts local time as `HHMM` and keeps the current date.
 - **SYNC WIFI** performs a one-time network time sync when selected; Wi-Fi is
-  turned off after the sync succeeds or fails.
+  turned off when the sync finishes or when leaving the CLOCK page. Leaving
+  during a sync cancels it.
 - The sync detects the local UTC offset from the internet connection's public
   IP address; no city or time-zone setting is needed. IP-based location may be
-  approximate, for example when using a VPN.
+  approximate, for example when using a VPN. If location succeeds but NTP
+  does not, the offset is still saved and the current clock epoch is preserved;
+  the displayed local time then follows the new offset.
 - **CLOCK** switches between **LIVE** time and the **GAME** clock. In LIVE
   mode and with sky mode set to AUTO, the farm day/night scene follows local
   time as well as showing it in the HUD; GAME keeps the existing accelerated
@@ -1030,7 +1033,9 @@ While minimized, `ESC` opens the menu without stopping playback; select
 **TASKS** and stop **FM RADIO** there. The configured FM RADIO hotkey restores
 the radio screen.
 Leaving for MP3 stops FM playback so both players do not compete for the
-speaker.
+speaker. In **TASKS**, **STOP ALL** is the first row; **SPEAKER** stops MP3/FM
+playback, restarts the audio driver, and displays its approximate released
+heap.
 
 ---
 

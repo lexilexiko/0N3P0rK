@@ -34,13 +34,16 @@ enum SyncState : uint8_t {
     SYNC_CONNECTING,
     SYNC_LOCATION_QUERYING,
     SYNC_QUERYING,
+    SYNC_CANCEL_REQUESTED,
+    SYNC_CANCELLED,
     SYNC_APPLY_PENDING,
+    SYNC_OFFSET_PENDING,
     SYNC_SAVED,
+    SYNC_ZONE_ONLY,
     SYNC_VOLATILE,
     SYNC_NO_WIFI,
     SYNC_WIFI_FAILED,
     SYNC_LOCATION_FAILED,
-    SYNC_NTP_FAILED,
     SYNC_BUSY,
     SYNC_TASK_FAILED,
     SYNC_SET_FAILED
@@ -50,6 +53,18 @@ static std::atomic<uint8_t> s_syncState{SYNC_IDLE};
 static std::atomic<uint32_t> s_pendingEpoch{0};
 static std::atomic<int16_t> s_pendingOffsetMinutes{0};
 static bool s_timeValid = false;
+
+static bool syncCancelRequested() {
+    return s_syncState.load() == SYNC_CANCEL_REQUESTED;
+}
+
+static bool setSyncState(uint8_t nextState) {
+    uint8_t state = s_syncState.load();
+    while (state != SYNC_CANCEL_REQUESTED) {
+        if (s_syncState.compare_exchange_weak(state, nextState)) return true;
+    }
+    return false;
+}
 
 static bool applyTimezoneOffset(int16_t offsetMinutes) {
     if (offsetMinutes < MIN_UTC_OFFSET_MINUTES ||
@@ -148,13 +163,15 @@ static bool queryNtp(time_t& epoch) {
 
     bool received = false;
     for (size_t serverIndex = 0;
-         serverIndex < sizeof(servers) / sizeof(servers[0]) && !received;
+         serverIndex < sizeof(servers) / sizeof(servers[0]) &&
+         !received && !syncCancelRequested();
          ++serverIndex) {
         IPAddress address;
         if (!WiFi.hostByName(servers[serverIndex], address) ||
             address == IPAddress()) {
             continue;
         }
+        if (syncCancelRequested()) break;
 
         uint8_t packet[48] = {};
         packet[0] = 0x23;
@@ -165,7 +182,8 @@ static bool queryNtp(time_t& epoch) {
         }
 
         const uint32_t deadline = millis() + 5000;
-        while ((int32_t)(deadline - millis()) > 0) {
+        while (!syncCancelRequested() &&
+               (int32_t)(deadline - millis()) > 0) {
             const int packetSize = udp.parsePacket();
             if (packetSize >= (int)sizeof(packet)) {
                 if (udp.read(packet, sizeof(packet)) != (int)sizeof(packet))
@@ -193,7 +211,8 @@ static bool readHttpLine(WiFiClient& client, char* out, size_t capacity) {
     if (!out || capacity < 2) return false;
     size_t length = 0;
     const uint32_t deadline = millis() + 5000;
-    while ((int32_t)(deadline - millis()) > 0) {
+    while (!syncCancelRequested() &&
+           (int32_t)(deadline - millis()) > 0) {
         while (client.available()) {
             const int c = client.read();
             if (c < 0) break;
@@ -213,13 +232,14 @@ static bool readHttpLine(WiFiClient& client, char* out, size_t capacity) {
 
 static bool queryIpTimezoneOffset(int16_t& offsetMinutes) {
     static const char* const host = "ip-api.com";
+    if (syncCancelRequested()) return false;
     IPAddress address;
     if (!WiFi.hostByName(host, address) || address == IPAddress())
         return false;
 
     WiFiClient client;
     client.setTimeout(5000);
-    if (!client.connect(address, 80)) return false;
+    if (syncCancelRequested() || !client.connect(address, 80)) return false;
     client.print(
         "GET /line/?fields=status,offset HTTP/1.1\r\n"
         "Host: ip-api.com\r\n"
@@ -269,41 +289,85 @@ static void shutdownSyncNetwork() {
     Net::leaveHome();
 }
 
+static void finishCancelledSync() {
+    shutdownSyncNetwork();
+    uint8_t expected = SYNC_CANCEL_REQUESTED;
+    s_syncState.compare_exchange_strong(expected, SYNC_CANCELLED);
+    vTaskDelete(nullptr);
+}
+
 static void syncWorker(void*) {
     const bool wasConnected = Net::staLinked();
 
+    if (syncCancelRequested()) {
+        finishCancelledSync();
+        return;
+    }
+
     if (!wasConnected) {
-        if (!Net::joinHome(22000)) {
+        if (!Net::joinHome(22000, syncCancelRequested, false)) {
+            if (syncCancelRequested()) {
+                finishCancelledSync();
+                return;
+            }
             shutdownSyncNetwork();
-            s_syncState.store(SYNC_WIFI_FAILED);
+            if (!setSyncState(SYNC_WIFI_FAILED)) {
+                finishCancelledSync();
+                return;
+            }
             vTaskDelete(nullptr);
             return;
         }
     }
 
-    s_syncState.store(SYNC_LOCATION_QUERYING);
+    if (syncCancelRequested() || !setSyncState(SYNC_LOCATION_QUERYING)) {
+        finishCancelledSync();
+        return;
+    }
     int16_t offsetMinutes = 0;
     if (!queryIpTimezoneOffset(offsetMinutes)) {
+        if (syncCancelRequested()) {
+            finishCancelledSync();
+            return;
+        }
         shutdownSyncNetwork();
-        s_syncState.store(SYNC_LOCATION_FAILED);
+        if (!setSyncState(SYNC_LOCATION_FAILED)) {
+            finishCancelledSync();
+            return;
+        }
         vTaskDelete(nullptr);
         return;
     }
 
-    s_syncState.store(SYNC_QUERYING);
+    if (syncCancelRequested() || !setSyncState(SYNC_QUERYING)) {
+        finishCancelledSync();
+        return;
+    }
     time_t epoch = 0;
     const bool received = queryNtp(epoch);
     shutdownSyncNetwork();
 
+    if (syncCancelRequested()) {
+        finishCancelledSync();
+        return;
+    }
     if (!received) {
-        s_syncState.store(SYNC_NTP_FAILED);
+        s_pendingOffsetMinutes.store(offsetMinutes);
+        if (!setSyncState(SYNC_OFFSET_PENDING)) {
+            finishCancelledSync();
+            return;
+        }
         vTaskDelete(nullptr);
         return;
     }
 
     s_pendingEpoch.store((uint32_t)epoch);
     s_pendingOffsetMinutes.store(offsetMinutes);
-    s_syncState.store(SYNC_APPLY_PENDING);
+    uint8_t expected = SYNC_QUERYING;
+    if (!s_syncState.compare_exchange_strong(expected, SYNC_APPLY_PENDING)) {
+        finishCancelledSync();
+        return;
+    }
     vTaskDelete(nullptr);
 }
 
@@ -364,8 +428,8 @@ ManualSetResult setManual(const char* compactDateTime) {
 bool startSync() {
     const uint8_t state = s_syncState.load();
     if (state == SYNC_CONNECTING || state == SYNC_LOCATION_QUERYING ||
-        state == SYNC_QUERYING ||
-        state == SYNC_APPLY_PENDING) {
+        state == SYNC_QUERYING || state == SYNC_CANCEL_REQUESTED ||
+        state == SYNC_APPLY_PENDING || state == SYNC_OFFSET_PENDING) {
         return false;
     }
     if (Cap::isRunning() || FmRadioMode::isBusy() ||
@@ -386,8 +450,61 @@ bool startSync() {
     return true;
 }
 
+bool cancelSync() {
+    uint8_t state = s_syncState.load();
+    while (state == SYNC_CONNECTING || state == SYNC_LOCATION_QUERYING ||
+           state == SYNC_QUERYING) {
+        if (s_syncState.compare_exchange_weak(state, SYNC_CANCEL_REQUESTED)) {
+            shutdownSyncNetwork();
+            return true;
+        }
+    }
+    return false;
+}
+
 void update() {
-    if (s_syncState.load() != SYNC_APPLY_PENDING) return;
+    const uint8_t state = s_syncState.load();
+    if (state == SYNC_OFFSET_PENDING) {
+        ClockConfig& config = Config::clock();
+        const int16_t previousOffsetMinutes = config.timezoneOffsetMinutes;
+        const uint32_t previousSavedEpoch = config.savedEpoch;
+        const time_t currentEpoch = time(nullptr);
+        const bool preserveEpoch =
+            s_timeValid && currentEpoch >= MIN_VALID_EPOCH;
+        const int16_t offsetMinutes = s_pendingOffsetMinutes.load();
+
+        if (!applyTimezoneOffset(offsetMinutes) ||
+            (preserveEpoch && !setSystemEpoch(currentEpoch, true))) {
+            applyTimezoneOffset(previousOffsetMinutes);
+            if (preserveEpoch) setSystemEpoch(currentEpoch, true);
+            s_syncState.store(SYNC_SET_FAILED);
+            Display::showToast("ZONE SET FAILED", 1400);
+            return;
+        }
+
+        config.timezoneOffsetMinutes = offsetMinutes;
+        if (preserveEpoch) config.savedEpoch = (uint32_t)currentEpoch;
+        if (!Config::saveClock()) {
+            config.timezoneOffsetMinutes = previousOffsetMinutes;
+            config.savedEpoch = previousSavedEpoch;
+            applyTimezoneOffset(previousOffsetMinutes);
+            if (preserveEpoch) setSystemEpoch(currentEpoch, true);
+            s_syncState.store(SYNC_SET_FAILED);
+            Display::showToast("ZONE SAVE FAILED", 1400);
+            Serial.println("[CLOCK] failed to persist IP timezone after NTP failure");
+            return;
+        }
+
+        const int absoluteMinutes = offsetMinutes < 0
+            ? -(int)offsetMinutes : (int)offsetMinutes;
+        Serial.printf("[CLOCK] location timezone UTC%c%02d:%02d applied; NTP unavailable\n",
+                      offsetMinutes >= 0 ? '+' : '-',
+                      absoluteMinutes / 60, absoluteMinutes % 60);
+        s_syncState.store(SYNC_ZONE_ONLY);
+        Display::showToast("ZONE SET / NTP FAIL", 1400);
+        return;
+    }
+    if (state != SYNC_APPLY_PENDING) return;
 
     const time_t epoch = (time_t)s_pendingEpoch.load();
     const int16_t offsetMinutes = s_pendingOffsetMinutes.load();
@@ -414,7 +531,16 @@ void update() {
 
     if (hasRtc()) {
         s_syncState.store(SYNC_SAVED);
-        Display::showToast("TIME SYNCED", 1000);
+        const int absoluteMinutes = offsetMinutes < 0
+            ? -(int)offsetMinutes : (int)offsetMinutes;
+        char toast[24];
+        snprintf(toast, sizeof(toast), "SYNC UTC%c%02d:%02d",
+                 offsetMinutes >= 0 ? '+' : '-',
+                 absoluteMinutes / 60, absoluteMinutes % 60);
+        Display::showToast(toast, 1200);
+        Serial.printf("[CLOCK] synchronized using UTC%c%02d:%02d offset\n",
+                      offsetMinutes >= 0 ? '+' : '-',
+                      absoluteMinutes / 60, absoluteMinutes % 60);
     } else {
         s_syncState.store(SYNC_VOLATILE);
         Display::showToast("NO RTC BACKUP", 1400);
@@ -424,8 +550,8 @@ void update() {
 bool isSyncing() {
     const uint8_t state = s_syncState.load();
     return state == SYNC_CONNECTING || state == SYNC_LOCATION_QUERYING ||
-           state == SYNC_QUERYING ||
-           state == SYNC_APPLY_PENDING;
+           state == SYNC_QUERYING || state == SYNC_CANCEL_REQUESTED ||
+           state == SYNC_APPLY_PENDING || state == SYNC_OFFSET_PENDING;
 }
 
 const char* syncLabel() {
@@ -433,13 +559,16 @@ const char* syncLabel() {
         case SYNC_CONNECTING: return "CONNECTING";
         case SYNC_LOCATION_QUERYING: return "LOCATION";
         case SYNC_QUERYING: return "NTP SYNC";
+        case SYNC_CANCEL_REQUESTED: return "CANCELLING";
+        case SYNC_CANCELLED: return "CANCELLED";
         case SYNC_APPLY_PENDING: return "SAVING";
+        case SYNC_OFFSET_PENDING: return "ZONE UPDATE";
         case SYNC_SAVED: return "SYNCED";
+        case SYNC_ZONE_ONLY: return "ZONE ONLY";
         case SYNC_VOLATILE: return "NO RTC";
         case SYNC_NO_WIFI: return "SET WIFI";
         case SYNC_WIFI_FAILED: return "WIFI FAIL";
         case SYNC_LOCATION_FAILED: return "LOCATION FAIL";
-        case SYNC_NTP_FAILED: return "NTP FAIL";
         case SYNC_BUSY: return "STOP RADIO";
         case SYNC_TASK_FAILED: return "NO MEMORY";
         case SYNC_SET_FAILED: return "SET FAIL";

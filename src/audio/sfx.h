@@ -10,6 +10,7 @@
 #ifndef SFX_H
 #define SFX_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 namespace SFX {
@@ -134,6 +135,11 @@ void tone(uint16_t freq, uint16_t duration);
 // Re-apply the personality volume curve after another subsystem changed the
 // M5.Speaker master volume (the MP3 player drives it for playback).
 void refreshVolume();
+
+// Restart the speaker driver and report the heap released by the previous
+// driver instance, if it could be measured.
+bool restartSpeaker();
+size_t speakerHeapEstimate();
 
 }  // namespace SFX
 

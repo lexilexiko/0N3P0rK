@@ -12,8 +12,10 @@
 #include "sfx.h"
 #include "../core/config.h"
 #include <M5Unified.h>
+#include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <atomic>
 
 namespace SFX {
 
@@ -534,6 +536,8 @@ static volatile uint8_t queueTail = 0;  // next read position
 static portMUX_TYPE queueMutex = portMUX_INITIALIZER_UNLOCKED;
 // Bitmask of MUTE_* reasons — play() only when zero
 static volatile uint8_t s_muteMask = 0;
+static std::atomic<bool> s_speakerResetting{false};
+static size_t s_speakerHeapBytes = 0;
 
 // ==[ IMPLEMENTATION ]==
 
@@ -624,7 +628,33 @@ void refreshVolume() {
     applyVolume();
 }
 
+bool restartSpeaker() {
+    bool expected = false;
+    if (!s_speakerResetting.compare_exchange_strong(expected, true)) return false;
+
+    stop();
+    const size_t freeBefore = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    M5.Speaker.end();
+    const size_t freeAfter = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    if (freeAfter > freeBefore) s_speakerHeapBytes = freeAfter - freeBefore;
+
+    const bool ready = M5.Speaker.begin();
+    if (ready) {
+        currentVolumeScale = 100;
+        if (s_muteMask & MUTE_UPLOAD) M5.Speaker.setVolume(0);
+        else applyVolume();
+    }
+
+    s_speakerResetting.store(false);
+    return ready;
+}
+
+size_t speakerHeapEstimate() {
+    return s_speakerHeapBytes;
+}
+
 void play(Event event) {
+    if (s_speakerResetting.load()) return;
     if (s_muteMask != 0) return;
     if (Config::personality().soundLevel == 0) return;
     if (event == NONE) return;
@@ -685,6 +715,7 @@ static void startSequence(const Note* seq) {
 }
 
 bool update() {
+    if (s_speakerResetting.load()) return false;
     // Skip if muted or sound disabled
     if (s_muteMask != 0 || Config::personality().soundLevel == 0) {
         // Clear any queued events
@@ -947,6 +978,7 @@ void stop() {
 }
 
 void tone(uint16_t freq, uint16_t duration) {
+    if (s_speakerResetting.load()) return;
     if (s_muteMask != 0) return;
     if (Config::personality().soundLevel == 0) return;
     // Don't layer direct tones over an active sequence

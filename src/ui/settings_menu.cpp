@@ -1490,6 +1490,10 @@ static void saveHomeWifi(const char* pass) {
     Display::showToast("WIFI SAVED", 1000);
 }
 
+static void leaveClockSettings() {
+    if (!Clock::cancelSync()) Net::leaveHome();
+}
+
 void show(SettingsPage page) {
     s_active = true;
     s_page = page;
@@ -1516,6 +1520,7 @@ bool isTyping() {
 }
 
 void hide() {
+    if (s_page == SettingsPage::CLOCK) leaveClockSettings();
     s_active = false;
     s_editing = false;
     s_text = false;
@@ -1987,6 +1992,7 @@ void update() {
             return;
         }
         if (s_page == SettingsPage::CLOCK) {
+            leaveClockSettings();
             s_page = SettingsPage::SYSTEM;
             s_idx = SYSTEM_N - 1;
             s_scroll = 0;

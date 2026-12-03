@@ -19,12 +19,15 @@
 #include "../modes/deskview.h"
 #include "../modes/gpspig.h"
 #include "../modes/mesh_pig.h"
+#include "../audio/sfx.h"
 #include "../core/config.h"
 #include "../storage/littlefs_ops.h"
 #include "../sync/pwncrack.h"
 #include "../sync/wpasec.h"
 #include <WiFi.h>
 #include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <stdio.h>
 
 namespace TaskManager {
@@ -32,9 +35,9 @@ namespace TaskManager {
 namespace {
 
 enum Row : uint8_t {
-    RADIO, WIFI, BLE, IR, EVILPIG, PIGPASS, SPECTRUM, USBSD, FILEMGR, XFER,
+    STOP_ALL, SPEAKER, RADIO, WIFI, BLE, IR, EVILPIG, PIGPASS, SPECTRUM, USBSD, FILEMGR, XFER,
     BADUSB, WPA_SYNC, PWN_SYNC, LOOT, MP3, FM_RADIO, INSPECTOR, DESK, GPS, MESH,
-    STOP_ALL, ROW_COUNT
+    ROW_COUNT
 };
 
 static constexpr uint8_t VISIBLE_ROWS = 5;
@@ -52,9 +55,9 @@ bool s_sdAvailable = false;
 
 const char* rowName(Row row) {
     static const char* const names[] = {
-        "RADIO", "WIFI", "BLE", "IR", "EVILPIG", "PIGPASS", "SPECTRUM",
+        "STOP ALL", "SPEAKER", "RADIO", "WIFI", "BLE", "IR", "EVILPIG", "PIGPASS", "SPECTRUM",
         "USB SD", "FILES", "XFER", "BADUSB", "WPA-SEC", "PWNCRACK",
-        "LOOT", "MP3", "FM RADIO", "INSPECT", "DESK", "GPS", "MESH", "STOP ALL"
+        "LOOT", "MP3", "FM RADIO", "INSPECT", "DESK", "GPS", "MESH"
     };
     return names[row];
 }
@@ -62,6 +65,7 @@ const char* rowName(Row row) {
 bool rowActive(Row row) {
     switch (row) {
         case STOP_ALL: return false;
+        case SPEAKER: return M5.Speaker.isRunning();
         case RADIO: return Cap::isRunning();
         case WIFI: return WiFi.getMode() != WIFI_OFF;
         case BLE: return BlePigMode::isRunning();
@@ -119,7 +123,14 @@ uint8_t activeCount() {
 void rowInfo(Row row, char* out, size_t n) {
     if (!out || !n) return;
     out[0] = '\0';
-    if (!rowActive(row)) {
+    if (row == SPEAKER) {
+        const size_t held = SFX::speakerHeapEstimate();
+        if (!M5.Speaker.isRunning()) snprintf(out, n, "OFF");
+        else if (held) snprintf(out, n, "HEAP ~%uK", (unsigned)((held + 1023) / 1024));
+        else snprintf(out, n, "ON / HEAP ?");
+        return;
+    }
+    if (!rowActive(row) && row != STOP_ALL) {
         snprintf(out, n, "OFF");
         return;
     }
@@ -201,6 +212,46 @@ void rowInfo(Row row, char* out, size_t n) {
 
 void stopRow(Row row) {
     switch (row) {
+        case STOP_ALL:
+            Cap::stop();
+            if (BlePigMode::isRunning()) BlePigMode::stop();
+            if (IrPortMode::isRunning()) IrPortMode::stop();
+            if (EvilPigMode::isRunning()) EvilPigMode::stop();
+            if (PigpassMode::isRunning()) PigpassMode::stop();
+            if (SpectrumMode::isRunning()) SpectrumMode::stop();
+            if (UsbSdMode::isRunning()) UsbSdMode::stop();
+            if (FileMgrMode::isRunning()) FileMgrMode::stop();
+            if (XferMode::isRunning()) XferMode::stop();
+            if (BadUsbMode::isRunning()) BadUsbMode::stop();
+            if (Mp3PlayerMode::isRunning()) Mp3PlayerMode::stop();
+            FmRadioMode::stopStream();
+            if (InspectorPig::isRunning()) InspectorPig::stop();
+            if (DeskMode::isRunning()) DeskMode::stop();
+            if (GpsMode::isRunning()) GpsMode::stop();
+            if (MeshPig::isRunning()) {
+                Config::mesh().enabled = false;
+                Config::save();
+                MeshPig::stop();
+            }
+            if (LootMenu::isActive()) LootMenu::hide();
+            if (!networkSyncActive()) {
+                WiFi.disconnect(true, false);
+                WiFi.mode(WIFI_OFF);
+            }
+            break;
+        case SPEAKER: {
+            if (Mp3PlayerMode::isRunning()) Mp3PlayerMode::stop();
+            FmRadioMode::stopStream();
+            const uint32_t waitStart = millis();
+            while (FmRadioMode::isBusy() && (uint32_t)(millis() - waitStart) < 5000) {
+                vTaskDelay(pdMS_TO_TICKS(10));
+            }
+            if (FmRadioMode::isBusy() || !SFX::restartSpeaker())
+                Display::showToast("SPEAKER BUSY / ERROR", 1200);
+            else
+                Display::showToast("SPEAKER RESET", 900);
+            break;
+        }
         case RADIO: Cap::stop(); break;
         case WIFI:
             WiFi.disconnect(true, false);
@@ -229,33 +280,6 @@ void stopRow(Row row) {
                 Config::mesh().enabled = false;
                 Config::save();
                 MeshPig::stop();
-            }
-            break;
-        case STOP_ALL:
-            Cap::stop();
-            if (BlePigMode::isRunning()) BlePigMode::stop();
-            if (IrPortMode::isRunning()) IrPortMode::stop();
-            if (EvilPigMode::isRunning()) EvilPigMode::stop();
-            if (PigpassMode::isRunning()) PigpassMode::stop();
-            if (SpectrumMode::isRunning()) SpectrumMode::stop();
-            if (UsbSdMode::isRunning()) UsbSdMode::stop();
-            if (FileMgrMode::isRunning()) FileMgrMode::stop();
-            if (XferMode::isRunning()) XferMode::stop();
-            if (BadUsbMode::isRunning()) BadUsbMode::stop();
-            if (Mp3PlayerMode::isRunning()) Mp3PlayerMode::stop();
-            FmRadioMode::stopStream();
-            if (InspectorPig::isRunning()) InspectorPig::stop();
-            if (DeskMode::isRunning()) DeskMode::stop();
-            if (GpsMode::isRunning()) GpsMode::stop();
-            if (MeshPig::isRunning()) {
-                Config::mesh().enabled = false;
-                Config::save();
-                MeshPig::stop();
-            }
-            if (LootMenu::isActive()) LootMenu::hide();
-            if (!networkSyncActive()) {
-                WiFi.disconnect(true, false);
-                WiFi.mode(WIFI_OFF);
             }
             break;
         case ROW_COUNT:
@@ -310,7 +334,9 @@ void update() {
     if (M5Cardputer.Keyboard.keysState().enter) {
         Row selected = (Row)s_selected;
         stopRow(selected);
-        if (selected == STOP_ALL && networkSyncActive())
+        if (selected == SPEAKER) {
+            return;
+        } else if (selected == STOP_ALL && networkSyncActive())
             Display::showToast("STOPPED EXCEPT SYNC", 1200);
         else if (selected == WPA_SYNC || selected == PWN_SYNC)
             Display::showToast("CLOSE SYNC IN LOOT", 1200);
