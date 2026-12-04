@@ -829,9 +829,10 @@ saved in device settings.
 | **MUSIC** | Extra folder for the MP3 player |
 | **IR** | Extra folder for IR signal files |
 
-These paths are currently saved as settings, but they are not yet connected to
-their target workflows. The separate **LOOT** service menu still scans
-`/0N3P0rK/handshakes` and is unaffected by **FOLDERS → LOOT**.
+**MUSIC** uses its selected folder in addition to the standard music folder.
+The other paths are saved but are not yet connected to their target workflows.
+The separate **LOOT** service menu still scans `/0N3P0rK/handshakes` and is
+unaffected by **FOLDERS → LOOT**.
 
 ### LED indicator
 
@@ -996,8 +997,9 @@ hotkeys in **SET → KEYS** keep their hotkey role instead.
 /0N3P0rK/music/*.mp3
 ```
 
-FAT32 SD, top level of that folder only, up to 32 files, case-insensitive
-`.mp3` / `.MP3` extension.
+If **SET → SYSTEM → FOLDERS → MUSIC** is set, the player also scans the chosen
+folder. Both folders are scanned at their top level only, with up to 32 tracks
+total and a case-insensitive `.mp3` extension. Press `R` to rescan both.
 
 ### How the sound is made
 

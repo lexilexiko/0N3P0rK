@@ -540,83 +540,105 @@ bool isMp3Name(const char* nm) {
     return l > 4 && strcasecmp(nm + l - 4, ".mp3") == 0;
 }
 
+uint8_t musicDirectoryCount() {
+    const char* extra = Config::personality().musicExtraDir;
+    return extra[0] && strcmp(extra, MUSIC_DIR) != 0 ? 2 : 1;
+}
+
+const char* musicDirectory(uint8_t index) {
+    return index == 0 ? MUSIC_DIR : Config::personality().musicExtraDir;
+}
+
 // Find one track by ordinal without keeping the whole directory in RAM.
 // If out buffers are supplied, also copy its exact path and display name.
 bool findTrack(uint8_t wanted, char* pathOut, size_t pathCap,
                char* nameOut, size_t nameCap) {
     if (!Storage::available()) return false;
 
-    File dir = SD.open(MUSIC_DIR);
-    if (!dir || !dir.isDirectory()) {
-        if (dir) dir.close();
-        return false;
-    }
-
     uint8_t n = 0;
-    File f = dir.openNextFile();
-    while (f) {
-        if (!f.isDirectory()) {
-            const char* nm = Storage::baseName(f.name());
-            if (isMp3Name(nm)) {
-                if (n == wanted) {
-                    const char* full = f.name();
-                    if (!full || !full[0]) {
+    for (uint8_t d = 0; d < musicDirectoryCount(); ++d) {
+        const char* directory = musicDirectory(d);
+        File dir = SD.open(directory);
+        if (!dir || !dir.isDirectory()) {
+            if (dir) dir.close();
+            continue;
+        }
+
+        File f = dir.openNextFile();
+        while (f && n < MAX_TRACKS) {
+            if (!f.isDirectory()) {
+                const char* nm = Storage::baseName(f.name());
+                if (isMp3Name(nm)) {
+                    if (n == wanted) {
+                        const char* full = f.name();
+                        char resolvedPath[TRACK_PATH_MAX];
+                        int written = (full && full[0] == '/')
+                            ? snprintf(resolvedPath, sizeof(resolvedPath), "%s", full)
+                            : snprintf(resolvedPath, sizeof(resolvedPath), "%s/%s",
+                                       directory, (full && full[0]) ? full : nm);
+                        if (written < 0 ||
+                            (size_t)written >= sizeof(resolvedPath)) {
+                            f.close();
+                            dir.close();
+                            return false;
+                        }
+
+                        if (pathOut && pathCap) {
+                            if ((size_t)written >= pathCap) {
+                                f.close();
+                                dir.close();
+                                return false;
+                            }
+                            memcpy(pathOut, resolvedPath, (size_t)written + 1);
+                        }
+                        if (pathOut && !pathCap) {
+                            f.close();
+                            dir.close();
+                            return false;
+                        }
+                        if (nameOut && nameCap) {
+                            const char* shown = Storage::baseName(resolvedPath);
+                            strncpy(nameOut, shown ? shown : nm, nameCap - 1);
+                            nameOut[nameCap - 1] = '\0';
+                        }
+
                         f.close();
                         dir.close();
-                        return false;
+                        return true;
                     }
-
-                    if (pathOut && pathCap) {
-                        if (full[0] == '/') {
-                            strncpy(pathOut, full, pathCap - 1);
-                        } else {
-                            snprintf(pathOut, pathCap, "%s/%s", MUSIC_DIR, full);
-                        }
-                        pathOut[pathCap - 1] = '\0';
-                    }
-
-                    if (nameOut && nameCap) {
-                        const char* shown = Storage::baseName(pathOut);
-                        strncpy(nameOut, shown ? shown : nm, nameCap - 1);
-                        nameOut[nameCap - 1] = '\0';
-                    }
-
-                    f.close();
-                    dir.close();
-                    return true;
+                    ++n;
                 }
-                if (n < 255) ++n;
             }
+            f.close();
+            f = dir.openNextFile();
         }
-        f.close();
-        f = dir.openNextFile();
+        if (f) f.close();
+        dir.close();
     }
-
-    if (f) f.close();
-    dir.close();
     return false;
 }
 
 uint8_t countTracks() {
     if (!Storage::available()) return 0;
 
-    File dir = SD.open(MUSIC_DIR);
-    if (!dir || !dir.isDirectory()) {
-        if (dir) dir.close();
-        return 0;
-    }
-
     uint8_t n = 0;
-    File f = dir.openNextFile();
-    while (f && n < MAX_TRACKS) {
-        if (!f.isDirectory() && isMp3Name(Storage::baseName(f.name()))) {
-            ++n;
+    for (uint8_t d = 0; d < musicDirectoryCount() && n < MAX_TRACKS; ++d) {
+        File dir = SD.open(musicDirectory(d));
+        if (!dir || !dir.isDirectory()) {
+            if (dir) dir.close();
+            continue;
         }
-        f.close();
-        f = dir.openNextFile();
+
+        File f = dir.openNextFile();
+        while (f && n < MAX_TRACKS) {
+            if (!f.isDirectory() && isMp3Name(Storage::baseName(f.name())))
+                ++n;
+            f.close();
+            f = dir.openNextFile();
+        }
+        if (f) f.close();
+        dir.close();
     }
-    if (f) f.close();
-    dir.close();
     return n;
 }
 

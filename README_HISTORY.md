@@ -29,7 +29,8 @@ Chronological release notes. Historical version labels are retained as recorded.
   remain unchanged.
 - Added **SET → SYSTEM → FOLDERS** with saved extra SD-path settings for LOOT,
   handshake captures, WPASec, Pwncrack, MP3, and IR. The paths are saved, but
-  have not yet been connected to their target workflows.
+  only MUSIC is currently connected; the other paths are not yet wired to their
+  target workflows. The MP3 player scans its default and selected music folders.
 - Added an SD directory picker for choosing or clearing each configured path
   without typing it manually.
 
