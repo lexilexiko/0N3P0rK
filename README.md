@@ -814,10 +814,11 @@ services: Wi-Fi, GPS, Bluetooth, MESH, MP3, FM Radio, and capture.
 ### Extra SD folders
 
 Open **SET → SYSTEM → FOLDERS** to configure an additional SD-card path for
-each listed feature. Select a row and press `ENT` to type its absolute SD path,
-for example `/captures/wifi`; press `ENT` to save. Use `BKSP` to clear the
-selected path. The path is saved in device settings and normalized to start
-with `/` and omit trailing slashes.
+each listed feature. Select a row and press `ENT` to browse the SD card.
+Choose **SELECT THIS FOLDER** to save the folder shown at the top, or
+**CLEAR CUSTOM PATH** to restore the default. Use `ENT` on a listed folder to
+open it, `BKSP` to go up one level, and `ESC` to cancel. The selected path is
+saved in device settings.
 
 | Setting | Intended use |
 | --- | --- |
@@ -828,10 +829,9 @@ with `/` and omit trailing slashes.
 | **MUSIC** | Extra folder for the MP3 player |
 | **IR** | Extra folder for IR signal files |
 
-Currently, only **LOOT** reads its configured extra folder; the other paths
-are saved but are not yet connected to their respective features. Folder paths
-are typed manually for now—the settings page does not yet include an SD
-directory browser.
+These paths are currently saved as settings, but they are not yet connected to
+their target workflows. The separate **LOOT** service menu still scans
+`/0N3P0rK/handshakes` and is unaffected by **FOLDERS → LOOT**.
 
 ### LED indicator
 

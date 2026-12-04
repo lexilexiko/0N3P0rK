@@ -23,9 +23,12 @@
 #include "../modes/gpspig.h"
 #include "../modes/mesh_pig.h"
 #include <M5Cardputer.h>
+#include <SD.h>
 #include <WiFi.h>
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 namespace SettingsMenu {
 
@@ -40,6 +43,19 @@ struct Item {
     int maxV;
     int step;
 };
+
+struct FolderEntry {
+    char name[64];
+};
+
+static bool s_folderPicking = false;
+static uint8_t s_folderTarget = 0;
+static char s_folderPath[64] = "/";
+static FolderEntry* s_folderEntries = nullptr;
+static uint16_t s_folderCount = 0;
+static uint16_t s_folderCapacity = 0;
+static uint32_t s_folderIdx = 0;
+static uint32_t s_folderScroll = 0;
 
 static const Item SCENE[] = {
     {"NAME",      Kind::TEXT,   0,  0, 0, 0},
@@ -117,12 +133,12 @@ static const uint8_t SYSTEM_N = sizeof(SYSTEM) / sizeof(SYSTEM[0]);
 //   44 = MUSIC extra dir (PersonalityConfig::musicExtraDir)
 //   45 = IR extra dir    (PersonalityConfig::irExtraDir)
 static const Item FOLDERS_ITEMS[] = {
-    {"LOOT",   Kind::TEXT, 40, 0, 0, 0},
-    {"HANDSHK",Kind::TEXT, 41, 0, 0, 0},
-    {"WPASEC", Kind::TEXT, 42, 0, 0, 0},
-    {"PWNCRK", Kind::TEXT, 43, 0, 0, 0},
-    {"MUSIC",  Kind::TEXT, 44, 0, 0, 0},
-    {"IR",     Kind::TEXT, 45, 0, 0, 0},
+    {"LOOT",   Kind::ACTION, 40, 0, 0, 0},
+    {"HANDSHK",Kind::ACTION, 41, 0, 0, 0},
+    {"WPASEC", Kind::ACTION, 42, 0, 0, 0},
+    {"PWNCRK", Kind::ACTION, 43, 0, 0, 0},
+    {"MUSIC",  Kind::ACTION, 44, 0, 0, 0},
+    {"IR",     Kind::ACTION, 45, 0, 0, 0},
 };
 static const uint8_t FOLDERS_ITEMS_N = sizeof(FOLDERS_ITEMS) / sizeof(FOLDERS_ITEMS[0]);
 
@@ -159,6 +175,164 @@ static size_t foldersBufSize(uint8_t id) {
         case 45: return sizeof(PersonalityConfig::irExtraDir);
         default: return 64;
     }
+}
+
+static void freeFolderEntries() {
+    free(s_folderEntries);
+    s_folderEntries = nullptr;
+    s_folderCount = s_folderCapacity = 0;
+    s_folderIdx = s_folderScroll = 0;
+}
+
+static bool reserveFolderEntries(uint16_t required) {
+    if (required <= s_folderCapacity) return true;
+    size_t capacity = s_folderCapacity ? (size_t)s_folderCapacity + 16 : 16;
+    if (capacity < required) capacity = required;
+    if (capacity > UINT16_MAX) capacity = UINT16_MAX;
+    if (capacity < required) return false;
+
+    FolderEntry* resized = static_cast<FolderEntry*>(
+        realloc(s_folderEntries, capacity * sizeof(FolderEntry)));
+    if (!resized) return false;
+    s_folderEntries = resized;
+    s_folderCapacity = (uint16_t)capacity;
+    return true;
+}
+
+static bool refreshFolderEntries() {
+    s_folderCount = 0;
+    s_folderIdx = s_folderScroll = 0;
+    File dir = SD.open(s_folderPath);
+    if (!dir || !dir.isDirectory()) {
+        if (dir) dir.close();
+        return false;
+    }
+
+    bool lowMemory = false;
+    File entry = dir.openNextFile();
+    while (entry) {
+        if (entry.isDirectory()) {
+            const char* fullName = entry.name();
+            const char* slash = strrchr(fullName, '/');
+            const char* name = slash ? slash + 1 : fullName;
+            if (name[0] && strcmp(name, ".") && strcmp(name, "..")) {
+                if (s_folderCount == UINT16_MAX ||
+                    !reserveFolderEntries((uint16_t)(s_folderCount + 1))) {
+                    lowMemory = true;
+                    entry.close();
+                    break;
+                }
+                FolderEntry& dst = s_folderEntries[s_folderCount++];
+                strncpy(dst.name, name, sizeof(dst.name) - 1);
+                dst.name[sizeof(dst.name) - 1] = '\0';
+            }
+        }
+        entry.close();
+        entry = dir.openNextFile();
+    }
+    dir.close();
+    if (lowMemory) {
+        s_folderCount = 0;
+        Display::showToast("LOW MEM: FOLDER LIST", 1200);
+        return false;
+    }
+    if (s_folderCount > 1) {
+        qsort(s_folderEntries, s_folderCount, sizeof(FolderEntry),
+              [](const void* lhs, const void* rhs) {
+                  const FolderEntry* a = static_cast<const FolderEntry*>(lhs);
+                  const FolderEntry* b = static_cast<const FolderEntry*>(rhs);
+                  return strcasecmp(a->name, b->name);
+              });
+    }
+    return true;
+}
+
+static void finishFolderPicker(bool clearPath) {
+    char* dest = foldersBuf(s_folderTarget);
+    size_t destSize = foldersBufSize(s_folderTarget);
+    if (!dest || !destSize) {
+        SFX::play(SFX::ERROR);
+        Display::showToast("FOLDER SAVE FAILED", 1100);
+        return;
+    }
+    if (clearPath) {
+        dest[0] = '\0';
+    } else {
+        strncpy(dest, s_folderPath, destSize - 1);
+        dest[destSize - 1] = '\0';
+    }
+    Config::save();
+    s_folderPicking = false;
+    freeFolderEntries();
+    SFX::play(SFX::CONFIRM);
+    Display::showToast(clearPath ? "DEFAULT FOLDER" : "FOLDER SET", 1000);
+}
+
+static bool startFolderPicker(uint8_t target) {
+    if (!Storage::available() || !Config::isSDAvailable()) {
+        SFX::play(SFX::ERROR);
+        Display::showToast("SD NOT READY", 1100);
+        return false;
+    }
+    s_folderTarget = target;
+    const char* saved = foldersBuf(target);
+    strncpy(s_folderPath, saved && saved[0] ? saved : "/",
+            sizeof(s_folderPath) - 1);
+    s_folderPath[sizeof(s_folderPath) - 1] = '\0';
+
+    File current = SD.open(s_folderPath);
+    if (!current || !current.isDirectory()) {
+        if (current) current.close();
+        strncpy(s_folderPath, "/", sizeof(s_folderPath));
+        if (saved && saved[0]) Display::showToast("SAVED FOLDER MISSING", 1200);
+    } else {
+        current.close();
+    }
+    if (!refreshFolderEntries()) {
+        freeFolderEntries();
+        SFX::play(SFX::ERROR);
+        Display::showToast("CANNOT READ FOLDER", 1100);
+        return false;
+    }
+    s_folderPicking = true;
+    return true;
+}
+
+static void enterFolderPickerDir(const char* name) {
+    char next[sizeof(s_folderPath)];
+    int written = strcmp(s_folderPath, "/") == 0
+        ? snprintf(next, sizeof(next), "/%s", name)
+        : snprintf(next, sizeof(next), "%s/%s", s_folderPath, name);
+    if (written < 0 || (size_t)written >= sizeof(next)) {
+        Display::showToast("PATH TOO LONG", 1000);
+        return;
+    }
+    char previous[sizeof(s_folderPath)];
+    memcpy(previous, s_folderPath, sizeof(previous));
+    memcpy(s_folderPath, next, (size_t)written + 1);
+    if (!refreshFolderEntries()) {
+        memcpy(s_folderPath, previous, sizeof(s_folderPath));
+        refreshFolderEntries();
+        Display::showToast("CANNOT OPEN FOLDER", 1000);
+        return;
+    }
+    SFX::play(SFX::MENU_CLICK);
+}
+
+static void goUpFolderPicker() {
+    if (strcmp(s_folderPath, "/") == 0) return;
+    char previous[sizeof(s_folderPath)];
+    memcpy(previous, s_folderPath, sizeof(previous));
+    char* slash = strrchr(s_folderPath, '/');
+    if (slash == s_folderPath) s_folderPath[1] = '\0';
+    else if (slash) *slash = '\0';
+    if (!refreshFolderEntries()) {
+        memcpy(s_folderPath, previous, sizeof(s_folderPath));
+        refreshFolderEntries();
+        Display::showToast("CANNOT OPEN FOLDER", 1000);
+        return;
+    }
+    SFX::play(SFX::BACK_NAV);
 }
 
 static const Item CLOCK_ITEMS[] = {
@@ -838,16 +1012,6 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
             else snprintf(out, len, XP::allUnlocked() ? "OPEN" : "----");
             return;
         }
-        // FOLDERS page: ids 40-45 are extra-dir TEXT entries
-        if (it.id >= 40 && it.id <= 45) {
-            if (s_text && s_page == SettingsPage::FOLDERS) {
-                snprintf(out, len, ">%s", s_edit);
-            } else {
-                const char* d = foldersBuf(it.id);
-                snprintf(out, len, (d && d[0]) ? "%s" : "(none)", d ? d : "");
-            }
-            return;
-        }
         const char* n = s_text ? s_edit : Config::personality().name;
         snprintf(out, len, editing || s_text ? ">%s" : "%s", n);
         return;
@@ -905,6 +1069,19 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
             }
         }
         out[len - 1] = '\0';
+        return;
+    }
+    if (it.kind == Kind::ACTION && s_page == SettingsPage::FOLDERS &&
+        it.id >= 40 && it.id <= 45) {
+        const char* path = foldersBuf(it.id);
+        if (!path || !path[0]) {
+            snprintf(out, len, "DEFAULT");
+        } else if (strcmp(path, "/") == 0) {
+            snprintf(out, len, "/");
+        } else {
+            const char* slash = strrchr(path, '/');
+            snprintf(out, len, "%s", slash ? slash + 1 : path);
+        }
         return;
     }
     if (it.kind == Kind::ACTION) {
@@ -1563,6 +1740,8 @@ static void leaveClockSettings() {
 }
 
 void show(SettingsPage page) {
+    s_folderPicking = false;
+    freeFolderEntries();
     s_active = true;
     s_page = page;
     s_idx = 0;
@@ -1583,12 +1762,14 @@ void show(SettingsPage page) {
 }
 
 bool isTyping() {
-    return s_text || s_bind ||
+    return s_text || s_bind || s_folderPicking ||
            (s_page == SettingsPage::CONNECT && s_conn == ConnPhase::PASS);
 }
 
 void hide() {
     if (s_page == SettingsPage::CLOCK) leaveClockSettings();
+    s_folderPicking = false;
+    freeFolderEntries();
     s_active = false;
     s_editing = false;
     s_text = false;
@@ -1601,6 +1782,8 @@ SettingsPage page() { return s_page; }
 
 const char* bottomHint() {
     if (s_resetConfirm) return "ENT RESET  ESC CANCEL";
+    if (s_folderPicking)
+        return "ENT OPEN/SELECT  BKSP UP  ESC CANCEL";
     const bool showHelp = ((millis() - s_openMs) % 7500u) < 5000u;
     if (s_page == SettingsPage::CLOCK && s_text &&
         s_textTarget == CLOCK_MANUAL_TARGET)
@@ -1658,9 +1841,8 @@ const char* bottomHint() {
         return "RADIO DETAIL SETTINGS";
     }
     if (s_page == SettingsPage::FOLDERS) {
-        if (s_text) return "TYPE PATH  ENT SAVE  BS ERASE  ESC CANCEL";
         if (showHelp && s_idx < FOLDERS_ITEMS_N) return H_FOLDERS[s_idx];
-        return "ENT SET PATH  BS CLEAR  ^/v MOVE  ESC BACK";
+        return "ENT BROWSE  ^/v MOVE  ESC BACK";
     }
     if (s_text) return showHelp ? "ENTER TEXT VALUE" : "TYPE  ENT SAVE  BS ERASE  ESC CANCEL";
     if (s_bind) return showHelp ? "PRESS A KEY TO ASSIGN" : "PRESS KEY  BS CLEAR  ESC CANCEL";
@@ -1698,12 +1880,13 @@ const char* bottomHint() {
         if (it[s_idx].kind == Kind::TOGGLE) return "ENT TOGGLE  ^/v MOVE  ESC BACK";
         if (it[s_idx].kind == Kind::TEXT) {
             if (it[s_idx].id == 16) return "ENT TYPE CODE  ESC BACK";
-            if (it[s_idx].id >= 40 && it[s_idx].id <= 45) return "ENT TYPE PATH E.G. /sd/wifi  ESC BACK";
             return "ENT TYPE NAME  ESC BACK";
         }
         if (it[s_idx].kind == Kind::ACTION) {
             if (s_page == SettingsPage::RADIO && it[s_idx].id == 60)
                 return "ENT OPEN EDITOR  ESC BACK";
+            if (s_page == SettingsPage::FOLDERS)
+                return "ENT BROWSE SD FOLDERS  ESC BACK";
             if (s_page == SettingsPage::SCENE && it[s_idx].id >= 71)
                 return "ENT OPEN SECTION  ESC BACK";
             if (s_page == SettingsPage::SCENE_TREES && it[s_idx].id == 70)
@@ -1798,11 +1981,57 @@ static void updateConnect() {
     SFX::play(SFX::MENU_CLICK);
 }
 
+static void updateFolderPicker() {
+    auto keys = M5Cardputer.Keyboard.keysState();
+    bool up = M5Cardputer.Keyboard.isKeyPressed(';');
+    bool down = M5Cardputer.Keyboard.isKeyPressed('.');
+    bool erase = M5Cardputer.Keyboard.isKeyPressed(KEY_BACKSPACE) || keys.del;
+
+    if (keyEsc()) {
+        s_folderPicking = false;
+        freeFolderEntries();
+        SFX::play(SFX::BACK_NAV);
+        return;
+    }
+    if (erase || M5Cardputer.Keyboard.isKeyPressed(',')) {
+        goUpFolderPicker();
+        return;
+    }
+    const uint32_t total = (uint32_t)s_folderCount + 2;
+    if (up && s_folderIdx > 0) {
+        --s_folderIdx;
+        if (s_folderIdx < s_folderScroll) s_folderScroll = s_folderIdx;
+        SFX::play(SFX::MENU_CLICK);
+        return;
+    }
+    if (down && s_folderIdx + 1 < total) {
+        ++s_folderIdx;
+        if (s_folderIdx >= s_folderScroll + 4)
+            s_folderScroll = s_folderIdx - 3;
+        SFX::play(SFX::MENU_CLICK);
+        return;
+    }
+    if (!keys.enter) return;
+    if (s_folderIdx == 0) {
+        finishFolderPicker(false);
+    } else if (s_folderIdx == 1) {
+        finishFolderPicker(true);
+    } else {
+        uint32_t entry = s_folderIdx - 2;
+        if (entry < s_folderCount)
+            enterFolderPickerDir(s_folderEntries[entry].name);
+    }
+}
+
 void update() {
     if (!s_active) return;
     if (App::windowHidden()) return;
     if (!keyNewPress(s_keyWas)) return;
 
+    if (s_folderPicking) {
+        updateFolderPicker();
+        return;
+    }
     if (s_page == SettingsPage::CONNECT) {
         updateConnect();
         return;
@@ -1974,31 +2203,6 @@ void update() {
                 s_textTarget = -1;
                 return;
             }
-            if (s_textTarget >= 40 && s_textTarget <= 45) {
-                // Save a FOLDERS page extra-dir path
-                char* buf = foldersBuf((uint8_t)s_textTarget);
-                size_t bufsz = foldersBufSize((uint8_t)s_textTarget);
-                if (buf) {
-                    // Normalise: strip trailing slashes, ensure leading slash
-                    char path[64];
-                    strncpy(path, s_edit, sizeof(path) - 1);
-                    path[sizeof(path) - 1] = '\0';
-                    size_t plen = strlen(path);
-                    while (plen > 1 && path[plen - 1] == '/') path[--plen] = '\0';
-                    if (plen > 0 && path[0] != '/') {
-                        memmove(path + 1, path, plen + 1);
-                        path[0] = '/';
-                    }
-                    strncpy(buf, path, bufsz - 1);
-                    buf[bufsz - 1] = '\0';
-                    Config::save();
-                    Display::showToast(buf[0] ? "PATH SET" : "PATH CLEARED", 1000);
-                }
-                s_text = false;
-                s_textTarget = -1;
-                SFX::play(SFX::CONFIRM);
-                return;
-            }
             PersonalityConfig& p = Config::personality();
             strncpy(p.name, s_edit, sizeof(p.name) - 1);
             p.name[sizeof(p.name) - 1] = '\0';
@@ -2025,9 +2229,7 @@ void update() {
             if (s_textTarget == CLOCK_MANUAL_TARGET &&
                 (c < '0' || c > '9')) continue;
             size_t L = strlen(s_edit);
-            size_t maxInput = s_textTarget == CLOCK_MANUAL_TARGET ? 4
-                            : (s_textTarget >= 40 && s_textTarget <= 45) ? 62
-                            : 16;
+            size_t maxInput = s_textTarget == CLOCK_MANUAL_TARGET ? 4 : 16;
             if (L + 1 < sizeof(s_edit) && L < maxInput) {
                 s_edit[L] = c;
                 s_edit[L + 1] = '\0';
@@ -2206,6 +2408,9 @@ void update() {
                 SFX::play(SFX::ERROR);
                 Display::showToast(Clock::syncLabel(), 1200);
             }
+        } else if (s_page == SettingsPage::FOLDERS &&
+                   cur.id >= 40 && cur.id <= 45) {
+            startFolderPicker(cur.id);
         } else if (s_page == SettingsPage::RADIO && cur.id == 19) {
             s_resetConfirm = true;
             SFX::play(SFX::MENU_CLICK);
@@ -2289,13 +2494,6 @@ void update() {
         if (cur.id == 16) {
             s_edit[0] = '\0';
             s_textTarget = -1;
-        } else if (cur.id >= 40 && cur.id <= 45) {
-            // FOLDERS page: pre-fill with current extra-dir value
-            const char* d = foldersBuf(cur.id);
-            if (d) strncpy(s_edit, d, sizeof(s_edit) - 1);
-            else s_edit[0] = '\0';
-            s_edit[sizeof(s_edit) - 1] = '\0';
-            s_textTarget = (int)cur.id;
         } else {
             strncpy(s_edit, Config::personality().name, sizeof(s_edit) - 1);
             s_edit[sizeof(s_edit) - 1] = '\0';
@@ -2448,7 +2646,64 @@ static void drawStatus(M5Canvas& canvas) {
     canvas.setFont(&fonts::Font0);
 }
 
+static void drawFolderPicker(M5Canvas& canvas) {
+    const uint16_t UI_BG = 0x2145, UI_PANEL = 0x3A8A, UI_TITLE = 0xFFE0;
+    const uint16_t UI_TEXT = 0xEF5D, UI_DIM = 0x9CD3, UI_SEL = 0xFDB6;
+    canvas.fillSprite(UI_BG);
+    canvas.setFont(&fonts::Font0);
+    canvas.setTextDatum(top_center);
+    canvas.setTextSize(2);
+    canvas.setTextColor(UI_TITLE);
+    canvas.drawString("PICK FOLDER", DISPLAY_W / 2, 2);
+    canvas.drawLine(10, 20, DISPLAY_W - 10, 20, UI_TITLE);
+
+    size_t pathLen = strlen(s_folderPath);
+    const char* path = s_folderPath;
+    if (pathLen > 31) path += pathLen - 31;
+    char pathLine[38];
+    snprintf(pathLine, sizeof(pathLine), "PATH %s", path);
+    canvas.setTextDatum(top_left);
+    canvas.setTextSize(1);
+    canvas.setTextColor(UI_DIM);
+    canvas.drawString(pathLine, 8, 24);
+
+    const uint32_t total = (uint32_t)s_folderCount + 2;
+    const uint32_t visible = total - s_folderScroll < 4
+        ? total - s_folderScroll : 4;
+    for (uint32_t row = 0; row < visible; ++row) {
+        uint32_t index = s_folderScroll + row;
+        int y = 39 + (int)row * 17;
+        bool selected = index == s_folderIdx;
+        if (selected) {
+            canvas.fillRect(5, y - 1, DISPLAY_W - 10, 16, UI_SEL);
+            canvas.fillRect(5, y - 1, 3, 16, UI_TITLE);
+            canvas.setTextColor(UI_BG);
+        } else {
+            canvas.fillRect(5, y - 1, DISPLAY_W - 10, 16, UI_PANEL);
+            canvas.setTextColor(UI_TEXT);
+        }
+        char label[72];
+        if (index == 0) {
+            snprintf(label, sizeof(label), "SELECT THIS FOLDER");
+        } else if (index == 1) {
+            snprintf(label, sizeof(label), "CLEAR CUSTOM PATH");
+        } else {
+            snprintf(label, sizeof(label), "%s/", s_folderEntries[index - 2].name);
+        }
+        canvas.drawString(label, 12, y + 2);
+    }
+
+    canvas.setTextColor(UI_DIM);
+    if (s_folderScroll > 0) canvas.drawString("^", DISPLAY_W - 12, 38);
+    if (s_folderScroll + 4 < total) canvas.drawString("v", DISPLAY_W - 12, 89);
+    canvas.setTextDatum(top_left);
+}
+
 void draw(M5Canvas& canvas) {
+    if (s_folderPicking) {
+        drawFolderPicker(canvas);
+        return;
+    }
     if (s_page == SettingsPage::CONNECT) {
         drawConnect(canvas);
         return;

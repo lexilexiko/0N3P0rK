@@ -87,7 +87,7 @@ struct PersonalityConfig {
     // MP3 player (SD /0N3P0rK/music) — playback volume in percent
     uint8_t mp3Volume = 70;   // 0..100
     // ── FOLDERS: user-configurable extra SD paths ─────────────────────────
-    // Each field is an absolute path the user typed in SYSTEM → FOLDERS.
+    // Each field is an absolute path the user selected in SYSTEM → FOLDERS.
     // Empty string = use the built-in default only.
     // lootExtraDir  : extra folder scanned by LOOT (eatRandomLoot / wolf)
     // hsExtraDir    : extra folder for handshake .pcap output

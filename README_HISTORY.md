@@ -28,8 +28,10 @@ Chronological release notes. Historical version labels are retained as recorded.
 - New/default configurations assign `T` to **TASKS**; existing saved hotkeys
   remain unchanged.
 - Added **SET → SYSTEM → FOLDERS** with saved extra SD-path settings for LOOT,
-  handshake captures, WPASec, Pwncrack, MP3, and IR. LOOT currently uses its
-  configured extra folder; the other paths are not yet wired to their features.
+  handshake captures, WPASec, Pwncrack, MP3, and IR. The paths are saved, but
+  have not yet been connected to their target workflows.
+- Added an SD directory picker for choosing or clearing each configured path
+  without typing it manually.
 
 ## Version history
 
