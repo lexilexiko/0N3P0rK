@@ -1,6 +1,7 @@
 #include "littlefs_ops.h"
 #include "../net/ap_sta.h"
 #include "../cap/capture_name.h"
+#include "../core/config.h"
 #include <SPI.h>
 #include <string.h>
 #include <strings.h>
@@ -595,6 +596,12 @@ uint8_t eatRandomLoot(uint8_t want) {
         root.close();
     };
     collect(DIR_HS);
+    // Also collect from user-configured extra directory (LOOT DIR in settings).
+    const char* extraDir = Config::personality().lootExtraDir;
+    if (extraDir && extraDir[0] && strcmp(extraDir, DIR_HS) != 0 &&
+        strcmp(extraDir, DIR_WOLF) != 0) {
+        collect(extraDir);
+    }
     if (n == 0) return 0;
     if (want > n) want = n;
     uint8_t eaten = 0;

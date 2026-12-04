@@ -27,6 +27,9 @@ Chronological release notes. Historical version labels are retained as recorded.
   showing the approximate heap released by the audio driver.
 - New/default configurations assign `T` to **TASKS**; existing saved hotkeys
   remain unchanged.
+- Added **SET → SYSTEM → FOLDERS** with saved extra SD-path settings for LOOT,
+  handshake captures, WPASec, Pwncrack, MP3, and IR. LOOT currently uses its
+  configured extra folder; the other paths are not yet wired to their features.
 
 ## Version history
 

@@ -92,6 +92,19 @@ bool Config::init() {
     p.ledEnabled = s_prefs.getBool("leden", p.ledEnabled);
     p.ledBright = s_prefs.getUChar("ledbr", p.ledBright);
     p.mp3Volume = s_prefs.getUChar("mp3vol", p.mp3Volume);
+    {
+        auto loadDir = [&](const char* key, char* buf, size_t sz) {
+            String v = s_prefs.getString(key, "");
+            strncpy(buf, v.c_str(), sz - 1);
+            buf[sz - 1] = '\0';
+        };
+        loadDir("lootxdir",  p.lootExtraDir,  sizeof(p.lootExtraDir));
+        loadDir("hsxdir",    p.hsExtraDir,    sizeof(p.hsExtraDir));
+        loadDir("wpaxdir",   p.wpaExtraDir,   sizeof(p.wpaExtraDir));
+        loadDir("pwnxdir",   p.pwnExtraDir,   sizeof(p.pwnExtraDir));
+        loadDir("musicxdir", p.musicExtraDir, sizeof(p.musicExtraDir));
+        loadDir("irxdir",    p.irExtraDir,    sizeof(p.irExtraDir));
+    }
 
     RadioConfig& r = radioConfig;
     r.hopMs = s_prefs.getUShort("hop", r.hopMs);
@@ -340,6 +353,12 @@ bool Config::save() {
     s_prefs.putBool("leden", p.ledEnabled);
     s_prefs.putUChar("ledbr", p.ledBright);
     s_prefs.putUChar("mp3vol", p.mp3Volume);
+    s_prefs.putString("lootxdir",  p.lootExtraDir);
+    s_prefs.putString("hsxdir",    p.hsExtraDir);
+    s_prefs.putString("wpaxdir",   p.wpaExtraDir);
+    s_prefs.putString("pwnxdir",   p.pwnExtraDir);
+    s_prefs.putString("musicxdir", p.musicExtraDir);
+    s_prefs.putString("irxdir",    p.irExtraDir);
 
     const RadioConfig& r = radioConfig;
     s_prefs.putUShort("hop", r.hopMs);

@@ -223,7 +223,8 @@ static bool readHttpLine(WiFiClient& client, char* out, size_t capacity) {
             if (c != '\r' && length + 1 < capacity)
                 out[length++] = (char)c;
         }
-        if (!client.connected() && !client.available()) break;
+        // Don't exit early on momentary no-data — only the deadline exits the loop.
+        // (client.connected() can flicker between TCP segments on lwIP.)
         vTaskDelay(pdMS_TO_TICKS(10));
     }
     out[length] = '\0';
@@ -240,16 +241,21 @@ static bool queryIpTimezoneOffset(int16_t& offsetMinutes) {
     WiFiClient client;
     client.setTimeout(5000);
     if (syncCancelRequested() || !client.connect(address, 80)) return false;
+    // HTTP/1.0: server must send flat body (no chunked transfer-encoding).
     client.print(
-        "GET /line/?fields=status,offset HTTP/1.1\r\n"
+        "GET /line/?fields=status,offset HTTP/1.0\r\n"
         "Host: ip-api.com\r\n"
         "Connection: close\r\n"
         "User-Agent: 0N3P0rK\r\n\r\n");
 
     char line[96];
+    // Parse HTTP status code numerically — handles "200 OK", "200\0", etc.
     bool ok = readHttpLine(client, line, sizeof(line)) &&
-              strncmp(line, "HTTP/1.", 7) == 0 &&
-              strstr(line, " 200 ") != nullptr;
+              strncmp(line, "HTTP/", 5) == 0;
+    if (ok) {
+        const char* sp = strchr(line, ' ');
+        ok = sp && atoi(sp + 1) == 200;
+    }
     uint8_t headerLines = 0;
     while (ok && headerLines < 24) {
         if (!readHttpLine(client, line, sizeof(line))) {
@@ -324,18 +330,13 @@ static void syncWorker(void*) {
         finishCancelledSync();
         return;
     }
-    int16_t offsetMinutes = 0;
-    if (!queryIpTimezoneOffset(offsetMinutes)) {
-        if (syncCancelRequested()) {
-            finishCancelledSync();
-            return;
-        }
-        shutdownSyncNetwork();
-        if (!setSyncState(SYNC_LOCATION_FAILED)) {
-            finishCancelledSync();
-            return;
-        }
-        vTaskDelete(nullptr);
+    // Start with the last-saved offset so NTP still works if ip-api.com is
+    // unreachable (captive portals, restricted networks, port 80 blocked).
+    int16_t offsetMinutes = Config::clock().timezoneOffsetMinutes;
+    const bool gotZone = queryIpTimezoneOffset(offsetMinutes);
+
+    if (syncCancelRequested()) {
+        finishCancelledSync();
         return;
     }
 
@@ -352,6 +353,16 @@ static void syncWorker(void*) {
         return;
     }
     if (!received) {
+        if (!gotZone) {
+            // Both zone query and NTP failed — nothing useful to apply.
+            if (!setSyncState(SYNC_LOCATION_FAILED)) {
+                finishCancelledSync();
+                return;
+            }
+            vTaskDelete(nullptr);
+            return;
+        }
+        // NTP failed but we got a timezone — apply zone only.
         s_pendingOffsetMinutes.store(offsetMinutes);
         if (!setSyncState(SYNC_OFFSET_PENDING)) {
             finishCancelledSync();
@@ -443,7 +454,7 @@ bool startSync() {
     }
 
     s_syncState.store(SYNC_CONNECTING);
-    if (xTaskCreate(syncWorker, "clock_ntp", 6144, nullptr, 1, nullptr) != pdPASS) {
+    if (xTaskCreate(syncWorker, "clock_ntp", 8192, nullptr, 1, nullptr) != pdPASS) {
         s_syncState.store(SYNC_TASK_FAILED);
         return false;
     }
@@ -455,7 +466,11 @@ bool cancelSync() {
     while (state == SYNC_CONNECTING || state == SYNC_LOCATION_QUERYING ||
            state == SYNC_QUERYING) {
         if (s_syncState.compare_exchange_weak(state, SYNC_CANCEL_REQUESTED)) {
-            shutdownSyncNetwork();
+            // Do NOT call shutdownSyncNetwork() here — syncWorker owns the
+            // connection and calls finishCancelledSync() → shutdownSyncNetwork()
+            // itself. Tearing down the interface from the main task while the
+            // worker is mid-connect/read causes a double-teardown and can block
+            // for the full socket timeout (~10 s) before the flag is seen.
             return true;
         }
     }

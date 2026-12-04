@@ -19,7 +19,8 @@ enum class SettingsPage : uint8_t {
     SCENE_OTHER = 11,
     GPS = 12,
     MESH = 13,
-    CLOCK = 14
+    CLOCK = 14,
+    FOLDERS = 15
 };
 
 namespace SettingsMenu {

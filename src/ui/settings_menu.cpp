@@ -102,8 +102,64 @@ static const Item SYSTEM[] = {
     {"LED",       Kind::TOGGLE, 4, 0, 1, 1},
     {"LED BRIGHT",Kind::VALUE, 5, 0, 100, 5},
     {"CLOCK",     Kind::ACTION, 6, 0, 0, 0},
+    {"FOLDERS",   Kind::ACTION, 7, 0, 0, 0},
 };
 static const uint8_t SYSTEM_N = sizeof(SYSTEM) / sizeof(SYSTEM[0]);
+
+// ── FOLDERS ──────────────────────────────────────────────────────────────────
+// Each entry lets the user set an extra SD path for that function.
+// IDs 40..45 are reserved for FOLDERS page so they don't clash with
+// anything on SYSTEM (0-7), SCENE, RADIO, etc.
+//   40 = LOOT extra dir  (PersonalityConfig::lootExtraDir)
+//   41 = HS extra dir    (PersonalityConfig::hsExtraDir)
+//   42 = WPASEC extra dir(PersonalityConfig::wpaExtraDir)
+//   43 = PWNCRK extra dir(PersonalityConfig::pwnExtraDir)
+//   44 = MUSIC extra dir (PersonalityConfig::musicExtraDir)
+//   45 = IR extra dir    (PersonalityConfig::irExtraDir)
+static const Item FOLDERS_ITEMS[] = {
+    {"LOOT",   Kind::TEXT, 40, 0, 0, 0},
+    {"HANDSHK",Kind::TEXT, 41, 0, 0, 0},
+    {"WPASEC", Kind::TEXT, 42, 0, 0, 0},
+    {"PWNCRK", Kind::TEXT, 43, 0, 0, 0},
+    {"MUSIC",  Kind::TEXT, 44, 0, 0, 0},
+    {"IR",     Kind::TEXT, 45, 0, 0, 0},
+};
+static const uint8_t FOLDERS_ITEMS_N = sizeof(FOLDERS_ITEMS) / sizeof(FOLDERS_ITEMS[0]);
+
+static const char* const H_FOLDERS[] = {
+    "EXTRA SCAN FOLDER FOR LOOT AND WOLF. E.G. /captures/wifi",
+    "EXTRA OUTPUT FOLDER FOR HANDSHAKE PCAPS.",
+    "EXTRA FOLDER FOR WPA-SEC SYNC.",
+    "EXTRA FOLDER SCANNED BY PWNCRACK.",
+    "EXTRA MUSIC FOLDER FOR THE MP3 PLAYER.",
+    "EXTRA IR SIGNAL FOLDER.",
+};
+
+// Return a pointer to the extra-dir field for a FOLDERS item id.
+// Returns nullptr if the id is not a FOLDERS item.
+static char* foldersBuf(uint8_t id) {
+    PersonalityConfig& p = Config::personality();
+    switch (id) {
+        case 40: return p.lootExtraDir;
+        case 41: return p.hsExtraDir;
+        case 42: return p.wpaExtraDir;
+        case 43: return p.pwnExtraDir;
+        case 44: return p.musicExtraDir;
+        case 45: return p.irExtraDir;
+        default: return nullptr;
+    }
+}
+static size_t foldersBufSize(uint8_t id) {
+    switch (id) {
+        case 40: return sizeof(PersonalityConfig::lootExtraDir);
+        case 41: return sizeof(PersonalityConfig::hsExtraDir);
+        case 42: return sizeof(PersonalityConfig::wpaExtraDir);
+        case 43: return sizeof(PersonalityConfig::pwnExtraDir);
+        case 44: return sizeof(PersonalityConfig::musicExtraDir);
+        case 45: return sizeof(PersonalityConfig::irExtraDir);
+        default: return 64;
+    }
+}
 
 static const Item CLOCK_ITEMS[] = {
     {"SET TIME",  Kind::ACTION, 0, 0, 0, 0},
@@ -397,7 +453,8 @@ static const char* const H_SYSTEM[] = {
     "0 = SCREEN OFF WHEN DIM.",
     "CARDPUTER RGB ON/OFF.",
     "RGB LED BRIGHTNESS.",
-    "REAL TIME AND FARM CLOCK OPTIONS."
+    "REAL TIME AND FARM CLOCK OPTIONS.",
+    "CUSTOM SD PATHS FOR EACH FUNCTION."
 };
 static const char* const H_CLOCK[] = {
     "TYPE HHMM. ENTER TO SET LOCAL TIME.",
@@ -535,6 +592,7 @@ static const Item* items(uint8_t* n) {
     if (s_page == SettingsPage::GPS)   { *n = GPS_N;        return GPS; }
     if (s_page == SettingsPage::MESH)  { *n = MESH_ITEMS_N; return MESH_ITEMS; }
     if (s_page == SettingsPage::KEYS)  { *n = KEYS_N;       return KEYS; }
+    if (s_page == SettingsPage::FOLDERS) { *n = FOLDERS_ITEMS_N; return FOLDERS_ITEMS; }
     if (s_page == SettingsPage::CONNECT) { *n = 0; return nullptr; }
     if (s_page == SettingsPage::STATUS) { *n = 0; return nullptr; }
     *n = SCENE_N;
@@ -778,6 +836,16 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
         if (it.id == 16) {
             if (s_text) snprintf(out, len, ">%s", s_edit);
             else snprintf(out, len, XP::allUnlocked() ? "OPEN" : "----");
+            return;
+        }
+        // FOLDERS page: ids 40-45 are extra-dir TEXT entries
+        if (it.id >= 40 && it.id <= 45) {
+            if (s_text && s_page == SettingsPage::FOLDERS) {
+                snprintf(out, len, ">%s", s_edit);
+            } else {
+                const char* d = foldersBuf(it.id);
+                snprintf(out, len, (d && d[0]) ? "%s" : "(none)", d ? d : "");
+            }
             return;
         }
         const char* n = s_text ? s_edit : Config::personality().name;
@@ -1589,6 +1657,11 @@ const char* bottomHint() {
         }
         return "RADIO DETAIL SETTINGS";
     }
+    if (s_page == SettingsPage::FOLDERS) {
+        if (s_text) return "TYPE PATH  ENT SAVE  BS ERASE  ESC CANCEL";
+        if (showHelp && s_idx < FOLDERS_ITEMS_N) return H_FOLDERS[s_idx];
+        return "ENT SET PATH  BS CLEAR  ^/v MOVE  ESC BACK";
+    }
     if (s_text) return showHelp ? "ENTER TEXT VALUE" : "TYPE  ENT SAVE  BS ERASE  ESC CANCEL";
     if (s_bind) return showHelp ? "PRESS A KEY TO ASSIGN" : "PRESS KEY  BS CLEAR  ESC CANCEL";
     if (s_page == SettingsPage::KEYS) {
@@ -1623,8 +1696,11 @@ const char* bottomHint() {
                 return H_FLORA[s_idx];
         }
         if (it[s_idx].kind == Kind::TOGGLE) return "ENT TOGGLE  ^/v MOVE  ESC BACK";
-        if (it[s_idx].kind == Kind::TEXT)
-            return it[s_idx].id == 16 ? "ENT TYPE CODE  ESC BACK" : "ENT TYPE NAME  ESC BACK";
+        if (it[s_idx].kind == Kind::TEXT) {
+            if (it[s_idx].id == 16) return "ENT TYPE CODE  ESC BACK";
+            if (it[s_idx].id >= 40 && it[s_idx].id <= 45) return "ENT TYPE PATH E.G. /sd/wifi  ESC BACK";
+            return "ENT TYPE NAME  ESC BACK";
+        }
         if (it[s_idx].kind == Kind::ACTION) {
             if (s_page == SettingsPage::RADIO && it[s_idx].id == 60)
                 return "ENT OPEN EDITOR  ESC BACK";
@@ -1898,6 +1974,31 @@ void update() {
                 s_textTarget = -1;
                 return;
             }
+            if (s_textTarget >= 40 && s_textTarget <= 45) {
+                // Save a FOLDERS page extra-dir path
+                char* buf = foldersBuf((uint8_t)s_textTarget);
+                size_t bufsz = foldersBufSize((uint8_t)s_textTarget);
+                if (buf) {
+                    // Normalise: strip trailing slashes, ensure leading slash
+                    char path[64];
+                    strncpy(path, s_edit, sizeof(path) - 1);
+                    path[sizeof(path) - 1] = '\0';
+                    size_t plen = strlen(path);
+                    while (plen > 1 && path[plen - 1] == '/') path[--plen] = '\0';
+                    if (plen > 0 && path[0] != '/') {
+                        memmove(path + 1, path, plen + 1);
+                        path[0] = '/';
+                    }
+                    strncpy(buf, path, bufsz - 1);
+                    buf[bufsz - 1] = '\0';
+                    Config::save();
+                    Display::showToast(buf[0] ? "PATH SET" : "PATH CLEARED", 1000);
+                }
+                s_text = false;
+                s_textTarget = -1;
+                SFX::play(SFX::CONFIRM);
+                return;
+            }
             PersonalityConfig& p = Config::personality();
             strncpy(p.name, s_edit, sizeof(p.name) - 1);
             p.name[sizeof(p.name) - 1] = '\0';
@@ -1924,7 +2025,9 @@ void update() {
             if (s_textTarget == CLOCK_MANUAL_TARGET &&
                 (c < '0' || c > '9')) continue;
             size_t L = strlen(s_edit);
-            size_t maxInput = s_textTarget == CLOCK_MANUAL_TARGET ? 4 : 16;
+            size_t maxInput = s_textTarget == CLOCK_MANUAL_TARGET ? 4
+                            : (s_textTarget >= 40 && s_textTarget <= 45) ? 62
+                            : 16;
             if (L + 1 < sizeof(s_edit) && L < maxInput) {
                 s_edit[L] = c;
                 s_edit[L + 1] = '\0';
@@ -1994,7 +2097,16 @@ void update() {
         if (s_page == SettingsPage::CLOCK) {
             leaveClockSettings();
             s_page = SettingsPage::SYSTEM;
-            s_idx = SYSTEM_N - 1;
+            s_idx = SYSTEM_N - 2;  // land on CLOCK row (index 6)
+            s_scroll = 0;
+            keepVisible(SYSTEM_N);
+            s_openMs = millis();
+            SFX::play(SFX::BACK_NAV);
+            return;
+        }
+        if (s_page == SettingsPage::FOLDERS) {
+            s_page = SettingsPage::SYSTEM;
+            s_idx = SYSTEM_N - 1;  // land on FOLDERS row (last)
             s_scroll = 0;
             keepVisible(SYSTEM_N);
             s_openMs = millis();
@@ -2069,6 +2181,8 @@ void update() {
             nextScenePage = SettingsPage::FLORA;
         else if (s_page == SettingsPage::SYSTEM && cur.id == 6)
             nextScenePage = SettingsPage::CLOCK;
+        else if (s_page == SettingsPage::SYSTEM && cur.id == 7)
+            nextScenePage = SettingsPage::FOLDERS;
         if (nextScenePage != s_page) {
             if (nextScenePage != SettingsPage::FLORA) {
                 s_sceneParentPage = s_page;
@@ -2172,10 +2286,20 @@ void update() {
         return;
     }
     if (cur.kind == Kind::TEXT) {
-        if (cur.id == 16) s_edit[0] = '\0';
-        else {
+        if (cur.id == 16) {
+            s_edit[0] = '\0';
+            s_textTarget = -1;
+        } else if (cur.id >= 40 && cur.id <= 45) {
+            // FOLDERS page: pre-fill with current extra-dir value
+            const char* d = foldersBuf(cur.id);
+            if (d) strncpy(s_edit, d, sizeof(s_edit) - 1);
+            else s_edit[0] = '\0';
+            s_edit[sizeof(s_edit) - 1] = '\0';
+            s_textTarget = (int)cur.id;
+        } else {
             strncpy(s_edit, Config::personality().name, sizeof(s_edit) - 1);
             s_edit[sizeof(s_edit) - 1] = '\0';
+            s_textTarget = -1;
         }
         s_text = true;
         SFX::play(SFX::MENU_CLICK);
@@ -2378,6 +2502,7 @@ void draw(M5Canvas& canvas) {
     else if (s_page == SettingsPage::GPS) title = "GPS";
     else if (s_page == SettingsPage::MESH) title = "MESH";
     else if (s_page == SettingsPage::KEYS) title = "KEYS";
+    else if (s_page == SettingsPage::FOLDERS) title = "FOLDERS";
 
     canvas.setTextDatum(top_center);
     canvas.setTextSize(2);

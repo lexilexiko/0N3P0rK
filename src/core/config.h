@@ -86,6 +86,21 @@ struct PersonalityConfig {
     uint8_t ledBright = 40;   // 0..100
     // MP3 player (SD /0N3P0rK/music) — playback volume in percent
     uint8_t mp3Volume = 70;   // 0..100
+    // ── FOLDERS: user-configurable extra SD paths ─────────────────────────
+    // Each field is an absolute path the user typed in SYSTEM → FOLDERS.
+    // Empty string = use the built-in default only.
+    // lootExtraDir  : extra folder scanned by LOOT (eatRandomLoot / wolf)
+    // hsExtraDir    : extra folder for handshake .pcap output
+    // wpaExtraDir   : extra folder synced to wpa-sec service
+    // pwnExtraDir   : extra folder scanned by pwncrack
+    // musicExtraDir : extra folder for the MP3 player
+    // irExtraDir    : extra folder for IR signal files
+    char lootExtraDir[64]  = {};
+    char hsExtraDir[64]    = {};
+    char wpaExtraDir[64]   = {};
+    char pwnExtraDir[64]   = {};
+    char musicExtraDir[64] = {};
+    char irExtraDir[64]    = {};
 };
 
 enum class HopSet : uint8_t { ALL = 0, PRIORITY = 1, CORE = 2 };

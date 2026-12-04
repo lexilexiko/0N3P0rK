@@ -811,6 +811,28 @@ Before the first successful Wi-Fi sync, local time uses UTC.
 While the farm is visible, the bottom bar shows badges only for active
 services: Wi-Fi, GPS, Bluetooth, MESH, MP3, FM Radio, and capture.
 
+### Extra SD folders
+
+Open **SET → SYSTEM → FOLDERS** to configure an additional SD-card path for
+each listed feature. Select a row and press `ENT` to type its absolute SD path,
+for example `/captures/wifi`; press `ENT` to save. Use `BKSP` to clear the
+selected path. The path is saved in device settings and normalized to start
+with `/` and omit trailing slashes.
+
+| Setting | Intended use |
+| --- | --- |
+| **LOOT** | Include another folder when the farm looks for loot |
+| **HANDSHK** | Extra output folder for handshake captures |
+| **WPASEC** | Extra folder for WPASec synchronization |
+| **PWNCRK** | Extra folder scanned by Pwncrack |
+| **MUSIC** | Extra folder for the MP3 player |
+| **IR** | Extra folder for IR signal files |
+
+Currently, only **LOOT** reads its configured extra folder; the other paths
+are saved but are not yet connected to their respective features. Folder paths
+are typed manually for now—the settings page does not yet include an SD
+directory browser.
+
 ### LED indicator
 
 The Cardputer status LED is a built-in WS2812 RGB LED on GPIO 21. LED behavior
