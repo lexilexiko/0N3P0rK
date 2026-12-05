@@ -1,6 +1,7 @@
 ﻿// sync/wpasec.cpp
 #include "wpasec.h"
 #include "../storage/littlefs_ops.h"
+#include "../core/config.h"
 #include "../cap/capture_name.h"
 #include "pot_parse.h"
 #include "../net/ap_sta.h"
@@ -464,6 +465,9 @@ struct WpaPendCtx {
     File* out;
     uint16_t count;
     uint16_t skipped;
+    // Current directory being scanned (set before each forEachInDir call so the
+    // visitor can write full paths instead of bare names).
+    const char* dir;
 };
 
 static void wpaIdFromName(const char* name, char bssid[13]) {
@@ -485,6 +489,11 @@ static void wpaCollect(const char* name, size_t size, void* raw) {
     if ((bssid[0] && WPASec::isUploaded(bssid)) || WPASec::isUploaded(name)) {
         ctx->skipped++;
         return;
+    }
+    // Write full path so the upload loop can open files from any directory.
+    if (ctx->dir && ctx->dir[0]) {
+        ctx->out->print(ctx->dir);
+        ctx->out->print('/');
     }
     ctx->out->print(name);
     ctx->out->print('|');
@@ -524,7 +533,16 @@ WPASecSyncResult WPASec::syncCaptures(const char* apiKey, WPASecProgressCallback
     File pendOut = SD.open(WPA_PENDING, "w");
     WpaPendCtx pend{};
     pend.out = pendOut ? &pendOut : nullptr;
-    if (pend.out) Storage::forEachHandshake(wpaCollect, &pend);
+    if (pend.out) {
+        pend.dir = Storage::DIR_HS;
+        Storage::forEachInDir(Storage::DIR_HS, wpaCollect, &pend);
+        // Extra HS directory (user-configured via FOLDERS settings).
+        const char* extraHs = Config::personality().hsExtraDir;
+        if (extraHs && extraHs[0] && strcmp(extraHs, Storage::DIR_HS) != 0) {
+            pend.dir = extraHs;
+            Storage::forEachInDir(extraHs, wpaCollect, &pend);
+        }
+    }
     if (pendOut) pendOut.close();
     result.skipped = pend.skipped;
     Serial.printf("[WPASEC] pending=%u skipped=%u\n", pend.count, pend.skipped);
@@ -551,9 +569,15 @@ WPASecSyncResult WPASec::syncCaptures(const char* apiKey, WPASecProgressCallback
             if (cb) cb("Uploading", i, pend.count);
             ioXferPhase("UPLOAD", i, pend.count);
             if (!canSync()) break;
-            char path[80];
-            snprintf(path, sizeof(path), "%s/%s", Storage::DIR_HANDSHAKES, name);
-            if (uploadSingleCapture(path, bssid[0] ? bssid : name, apiKey)) {
+            // name is now a full path (dir/file); if legacy (no leading '/'),
+            // fall back to DIR_HANDSHAKES prefix for safety.
+            char path[96];
+            if (name[0] == '/')
+                strncpy(path, name, sizeof(path) - 1);
+            else
+                snprintf(path, sizeof(path), "%s/%s", Storage::DIR_HANDSHAKES, name);
+            path[sizeof(path) - 1] = '\0';
+            if (uploadSingleCapture(path, bssid[0] ? bssid : Storage::baseName(path), apiKey)) {
                 if (isHex12(bssid)) markAsUploaded(bssid);
                 result.uploaded++;
                 ioXfer().ok++;

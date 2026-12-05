@@ -1,5 +1,6 @@
 #include "loot_menu.h"
 #include "display.h"
+#include "../core/config.h"
 #include "keys.h"
 #include "../core/app.h"
 #include "../storage/littlefs_ops.h"
@@ -355,6 +356,60 @@ void LootMenu::scan() {
         f = root.openNextFile();
     }
     root.close();
+
+    // Also scan user-configured extra HS dir (hsExtraDir in FOLDERS settings).
+    const char* extra = Config::personality().hsExtraDir;
+    if (extra && extra[0] && strcmp(extra, Storage::DIR_HS) != 0 && !hasMore) {
+        File eroot = SD.open(extra);
+        if (eroot && eroot.isDirectory()) {
+            // Skip entries that belong to pages before this one (continuing
+            // from where DIR_HS left off — toSkip already accounts for how
+            // many DIR_HS entries we skipped).
+            File ef = eroot.openNextFile();
+            while (ef && toSkip > 0) {
+                if (!ef.isDirectory()) {
+                    const char* name = Storage::baseName(ef.name());
+                    if (matchesTab(capture, name)) toSkip--;
+                }
+                ef.close();
+                ef = eroot.openNextFile();
+            }
+            while (ef && count < PAGE_SIZE) {
+                if (!ef.isDirectory()) {
+                    const char* name = Storage::baseName(ef.name());
+                    if (matchesTab(capture, name)) {
+                        bool dup = false;
+                        for (uint8_t i = 0; i < count; i++) {
+                            if (strcmp(s_rows[i].filename, name) == 0) { dup = true; break; }
+                        }
+                        if (!dup) {
+                            Row tmp;
+                            memset(&tmp, 0, sizeof(tmp));
+                            strncpy(tmp.filename, name, sizeof(tmp.filename) - 1);
+                            tmp.fileSize = (uint32_t)ef.size();
+                            bool h220 = endsWith(name, ".22000") || endsWith(name, ".hc22000");
+                            tmp.isPMKID = h220 && !endsWith(name, "_hs.22000");
+                            fillIdentity(tmp, extra);
+                            s_rows[count++] = tmp;
+                        }
+                    }
+                }
+                ef.close();
+                ef = eroot.openNextFile();
+            }
+            // hasMore from extra dir?
+            while (ef && !hasMore) {
+                if (!ef.isDirectory()) {
+                    const char* name = Storage::baseName(ef.name());
+                    if (matchesTab(capture, name)) hasMore = true;
+                }
+                ef.close();
+                ef = eroot.openNextFile();
+            }
+            eroot.close();
+        }
+    }
+
     countTotal();
 }
 
@@ -370,16 +425,24 @@ void LootMenu::countTotal() {
         if (root) root.close();
         return;
     }
-    File f = root.openNextFile();
-    while (f) {
-        if (!f.isDirectory()) {
-            const char* name = Storage::baseName(f.name());
-            if (matchesTab(capture, name)) totalItems++;
+    auto countDir = [&](const char* path) {
+        File r = SD.open(path);
+        if (!r || !r.isDirectory()) { if (r) r.close(); return; }
+        File f = r.openNextFile();
+        while (f) {
+            if (!f.isDirectory()) {
+                const char* name = Storage::baseName(f.name());
+                if (matchesTab(capture, name)) totalItems++;
+            }
+            f.close();
+            f = r.openNextFile();
         }
-        f.close();
-        f = root.openNextFile();
-    }
-    root.close();
+        r.close();
+    };
+    countDir(Storage::DIR_HS);
+    const char* extra = Config::personality().hsExtraDir;
+    if (extra && extra[0] && strcmp(extra, Storage::DIR_HS) != 0)
+        countDir(extra);
 }
 
 void LootMenu::gotoPage(uint8_t newPage, bool landOnLast) {

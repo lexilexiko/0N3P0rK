@@ -272,11 +272,22 @@ uint16_t forEachInDir(const char* dir, FileVisitor fn, void* ctx) {
 }
 
 uint16_t forEachHandshake(FileVisitor fn, void* ctx) {
-    return forEachInDir(DIR_HS, fn, ctx);
+    uint16_t n = forEachInDir(DIR_HS, fn, ctx);
+    // Also scan user-configured extra HS dir (hsExtraDir in FOLDERS settings).
+    const char* extra = Config::personality().hsExtraDir;
+    if (extra && extra[0] && strcmp(extra, DIR_HS) != 0)
+        n += forEachInDir(extra, fn, ctx);
+    return n;
 }
 
 uint16_t forEachPwn(FileVisitor fn, void* ctx) {
-    return forEachInDir(DIR_HS, fn, ctx);
+    uint16_t n = forEachInDir(DIR_HS, fn, ctx);
+    // Also scan user-configured extra pwncrack dir.
+    const char* extra = Config::personality().pwnExtraDir;
+    if (extra && extra[0] && strcmp(extra, DIR_HS) != 0 &&
+        strcmp(extra, DIR_PWNCRACK) != 0)
+        n += forEachInDir(extra, fn, ctx);
+    return n;
 }
 
 uint16_t listHandshakes(char out[][FILE_NAME_MAX], uint16_t max) {

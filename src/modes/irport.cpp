@@ -137,6 +137,11 @@ void IrPortMode::scanFiles() {
     };
     scanDir(Storage::DIR_IR);
     scanDir("/ir");
+    // Also scan user-configured extra IR dir (irExtraDir in FOLDERS settings).
+    const char* extra = Config::personality().irExtraDir;
+    if (extra && extra[0] && strcmp(extra, Storage::DIR_IR) != 0 &&
+        strcmp(extra, "/ir") != 0)
+        scanDir(extra);
 }
 
 void IrPortMode::start() {

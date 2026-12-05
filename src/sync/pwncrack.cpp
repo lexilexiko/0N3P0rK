@@ -1,6 +1,7 @@
 // sync/pwncrack.cpp
 #include "pwncrack.h"
 #include "../storage/littlefs_ops.h"
+#include "../core/config.h"
 #include "../cap/hc22000.h"
 #include "../cap/capture_name.h"
 #include "pot_parse.h"
@@ -587,6 +588,8 @@ struct PwnPendCtx {
     File* out;
     uint16_t count;
     uint16_t skipped;
+    // Current directory being scanned — written to pending file as path prefix.
+    const char* dir;
 };
 
 static bool isHashName(const char* name) {
@@ -602,6 +605,11 @@ static void pwnCollect(const char* name, size_t size, void* raw) {
     if (Pwncrack::isUploaded(name)) {
         ctx->skipped++;
         return;
+    }
+    // Write full path so upload loop can find files in extra dirs.
+    if (ctx->dir && ctx->dir[0]) {
+        ctx->out->print(ctx->dir);
+        ctx->out->print('/');
     }
     ctx->out->println(name);
     ctx->count++;
@@ -650,7 +658,15 @@ PwncrackSyncResult Pwncrack::syncCaptures(const char* apiKey, PwncrackProgressCa
     File pendOut = SD.open(PWN_PENDING, "w");
     PwnPendCtx pend{};
     pend.out = pendOut ? &pendOut : nullptr;
-    if (pend.out) Storage::forEachPwn(pwnCollect, &pend);
+    if (pend.out) {
+        pend.dir = Storage::DIR_PWNCRACK;
+        Storage::forEachInDir(Storage::DIR_PWNCRACK, pwnCollect, &pend);
+        const char* extraPwn = Config::personality().pwnExtraDir;
+        if (extraPwn && extraPwn[0] && strcmp(extraPwn, Storage::DIR_PWNCRACK) != 0) {
+            pend.dir = extraPwn;
+            Storage::forEachInDir(extraPwn, pwnCollect, &pend);
+        }
+    }
     if (pendOut) pendOut.close();
     result.skipped = pend.skipped;
     Serial.printf("[PWNCRACK] pending=%u skipped=%u\n", pend.count, pend.skipped);
@@ -674,10 +690,17 @@ PwncrackSyncResult Pwncrack::syncCaptures(const char* apiKey, PwncrackProgressCa
             ioXferPhase("UPLOAD", i, pend.count);
             Storage::brewHeap();
 
-            char path[80];
-            snprintf(path, sizeof(path), "%s/%s", Storage::DIR_HS, name);
+            char path[96];
+            if (name[0] == '/')
+                strncpy(path, name, sizeof(path) - 1);
+            else
+                snprintf(path, sizeof(path), "%s/%s", Storage::DIR_PWNCRACK, name);
+            path[sizeof(path) - 1] = '\0';
+            // Key for uploaded-list is the basename only.
+            const char* baseName = strrchr(name, '/');
+            baseName = baseName ? baseName + 1 : name;
             if (uploadFile(path, apiKey)) {
-                markAsUploaded(name);
+                markAsUploaded(baseName);
                 result.uploaded++;
                 ioXfer().ok++;
             } else {

@@ -336,9 +336,10 @@ static void goUpFolderPicker() {
 }
 
 static const Item CLOCK_ITEMS[] = {
-    {"SET TIME",  Kind::ACTION, 0, 0, 0, 0},
-    {"SYNC WIFI", Kind::ACTION, 1, 0, 0, 0},
-    {"CLOCK",     Kind::TOGGLE, 3, 0, 1, 1},
+    {"SET TIME",   Kind::ACTION, 0, 0, 0, 0},
+    {"SYNC WIFI",  Kind::ACTION, 1, 0, 0, 0},
+    {"RESET TIME", Kind::ACTION, 2, 0, 0, 0},  // clear saved epoch → re-sync on next WiFi
+    {"CLOCK",      Kind::TOGGLE, 3, 0, 1, 1},
 };
 static const uint8_t CLOCK_ITEMS_N = sizeof(CLOCK_ITEMS) / sizeof(CLOCK_ITEMS[0]);
 
@@ -633,6 +634,7 @@ static const char* const H_SYSTEM[] = {
 static const char* const H_CLOCK[] = {
     "TYPE HHMM. ENTER TO SET LOCAL TIME.",
     "ONE-TIME INTERNET SYNC. WIFI IS NOT KEPT ON.",
+    "CLEAR SAVED TIME AND RE-SYNC VIA WIFI.",
     "LIVE TIME OR ACCELERATED GAME CLOCK."
 };
 static const char* const H_RADIO[] = {
@@ -2407,6 +2409,17 @@ void update() {
             } else {
                 SFX::play(SFX::ERROR);
                 Display::showToast(Clock::syncLabel(), 1200);
+            }
+        } else if (s_page == SettingsPage::CLOCK && cur.id == 2) {
+            // RESET TIME: forget saved epoch, trigger fresh NTP sync
+            Config::clock().savedEpoch = 0;
+            Config::save();
+            if (Clock::startSync()) {
+                SFX::play(SFX::CONFIRM);
+                Display::showToast("RESYNC...", 1200);
+            } else {
+                SFX::play(SFX::CONFIRM);
+                Display::showToast("TIME RESET", 1000);
             }
         } else if (s_page == SettingsPage::FOLDERS &&
                    cur.id >= 40 && cur.id <= 45) {
