@@ -992,6 +992,9 @@ void PigpassMode::scanHandshakeFiles() {
     scanDirForExt("/0N3P0rK/hs", hsExts, nExt);
     scanDirForExt("/0N3P0rK/pwncrack", hsExts, nExt);
     scanDirForExt("/0N3P0rK/wpa-sec", hsExts, nExt);
+    // Also scan user-configured CAPTURES extra dir.
+    const char* extra = Config::personality().hsExtraDir;
+    if (extra && extra[0]) scanDirForExt(extra, hsExts, nExt);
 
     selectedIndex = 0;
     scrollOffset = 0;

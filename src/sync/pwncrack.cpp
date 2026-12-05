@@ -661,8 +661,10 @@ PwncrackSyncResult Pwncrack::syncCaptures(const char* apiKey, PwncrackProgressCa
     if (pend.out) {
         pend.dir = Storage::DIR_PWNCRACK;
         Storage::forEachInDir(Storage::DIR_PWNCRACK, pwnCollect, &pend);
-        const char* extraPwn = Config::personality().pwnExtraDir;
-        if (extraPwn && extraPwn[0] && strcmp(extraPwn, Storage::DIR_PWNCRACK) != 0) {
+        // Extra captures folder (hsExtraDir) may also contain .22000 files.
+        const char* extraPwn = Config::personality().hsExtraDir;
+        if (extraPwn && extraPwn[0] && strcmp(extraPwn, Storage::DIR_PWNCRACK) != 0 &&
+            strcmp(extraPwn, Storage::DIR_HS) != 0) {
             pend.dir = extraPwn;
             Storage::forEachInDir(extraPwn, pwnCollect, &pend);
         }

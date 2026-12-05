@@ -126,27 +126,24 @@ static const uint8_t SYSTEM_N = sizeof(SYSTEM) / sizeof(SYSTEM[0]);
 // Each entry lets the user set an extra SD path for that function.
 // IDs 40..45 are reserved for FOLDERS page so they don't clash with
 // anything on SYSTEM (0-7), SCENE, RADIO, etc.
-//   40 = LOOT extra dir  (PersonalityConfig::lootExtraDir)
-//   41 = HS extra dir    (PersonalityConfig::hsExtraDir)
-//   42 = WPASEC extra dir(PersonalityConfig::wpaExtraDir)
-//   43 = PWNCRK extra dir(PersonalityConfig::pwnExtraDir)
-//   44 = MUSIC extra dir (PersonalityConfig::musicExtraDir)
-//   45 = IR extra dir    (PersonalityConfig::irExtraDir)
+//   41 = CAPTURES extra dir (PersonalityConfig::hsExtraDir)
+//       → used by loot menu (all tabs), wpa-sec upload, OHC upload,
+//         pwncrack upload, and eatRandomLoot.
+//   43 = PWNCRK extra dir   (PersonalityConfig::pwnExtraDir)
+//       → extra folder with .22000/.hc22000 files for pwncrack only.
+//   44 = MUSIC extra dir    (PersonalityConfig::musicExtraDir)
+//   45 = IR extra dir       (PersonalityConfig::irExtraDir)
+// NOTE: id 40 (lootExtraDir) and id 42 (wpaExtraDir) removed — both
+//       were redundant with hsExtraDir (id 41).
 static const Item FOLDERS_ITEMS[] = {
-    {"LOOT",   Kind::ACTION, 40, 0, 0, 0},
-    {"HANDSHK",Kind::ACTION, 41, 0, 0, 0},
-    {"WPASEC", Kind::ACTION, 42, 0, 0, 0},
-    {"PWNCRK", Kind::ACTION, 43, 0, 0, 0},
-    {"MUSIC",  Kind::ACTION, 44, 0, 0, 0},
-    {"IR",     Kind::ACTION, 45, 0, 0, 0},
+    {"CAPTURES", Kind::ACTION, 41, 0, 0, 0},
+    {"MUSIC",    Kind::ACTION, 44, 0, 0, 0},
+    {"IR",       Kind::ACTION, 45, 0, 0, 0},
 };
 static const uint8_t FOLDERS_ITEMS_N = sizeof(FOLDERS_ITEMS) / sizeof(FOLDERS_ITEMS[0]);
 
 static const char* const H_FOLDERS[] = {
-    "EXTRA SCAN FOLDER FOR LOOT AND WOLF. E.G. /captures/wifi",
-    "EXTRA OUTPUT FOLDER FOR HANDSHAKE PCAPS.",
-    "EXTRA FOLDER FOR WPA-SEC SYNC.",
-    "EXTRA FOLDER SCANNED BY PWNCRACK.",
+    "EXTRA CAPTURES FOLDER (.PCAP/.22000). LOOT, WPA-SEC, OHC, PWNCRACK.",
     "EXTRA MUSIC FOLDER FOR THE MP3 PLAYER.",
     "EXTRA IR SIGNAL FOLDER.",
 };

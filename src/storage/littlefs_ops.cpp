@@ -281,9 +281,9 @@ uint16_t forEachHandshake(FileVisitor fn, void* ctx) {
 }
 
 uint16_t forEachPwn(FileVisitor fn, void* ctx) {
-    uint16_t n = forEachInDir(DIR_HS, fn, ctx);
-    // Also scan user-configured extra pwncrack dir.
-    const char* extra = Config::personality().pwnExtraDir;
+    uint16_t n = forEachInDir(DIR_PWNCRACK, fn, ctx);
+    // Also scan user-configured CAPTURES extra dir (hsExtraDir) for .22000 files.
+    const char* extra = Config::personality().hsExtraDir;
     if (extra && extra[0] && strcmp(extra, DIR_HS) != 0 &&
         strcmp(extra, DIR_PWNCRACK) != 0)
         n += forEachInDir(extra, fn, ctx);
@@ -607,8 +607,8 @@ uint8_t eatRandomLoot(uint8_t want) {
         root.close();
     };
     collect(DIR_HS);
-    // Also collect from user-configured extra directory (LOOT DIR in settings).
-    const char* extraDir = Config::personality().lootExtraDir;
+    // Also collect from user-configured CAPTURES extra dir (hsExtraDir).
+    const char* extraDir = Config::personality().hsExtraDir;
     if (extraDir && extraDir[0] && strcmp(extraDir, DIR_HS) != 0 &&
         strcmp(extraDir, DIR_WOLF) != 0) {
         collect(extraDir);
