@@ -1,0 +1,9 @@
+# One HTTP MP3 stream per line: NAME|URL
+# Example: RADIO NAME|http://example.com:8000/stream
+Daha|http://listen.vdfm.ru:8000/dacha
+EUROPA PLUS|http://ep128.hostingradio.ru:8030/ep128,
+DOROZHNOE|http://dorognoe.hostingradio.ru:8000/radio
+RETRO FM|http://retroserver.streamr.ru:8043/retro128
+AUTORADIO|http://ic7.101.ru:8000/a100
+ENERGY|http://ic7.101.ru:8000/a99
+RADIO DACHA|http://listen.vdfm.ru:8000/dacha
