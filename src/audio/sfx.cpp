@@ -527,9 +527,14 @@ static const Note* currentSequence = nullptr;
 static uint8_t currentStep = 0;
 static uint32_t stepStartTime = 0;
 static bool inNote = false;  // true = playing tone, false = in pause
+// After stop()/interrupt, wait this many ms before starting next tone
+// so the M5Stack speaker driver fully drains its DMA buffer.
+static constexpr uint8_t SPEAKER_SETTLE_MS = 8;
+static uint32_t settleUntil = 0;   // millis() after which we can start
+static bool settling = false;      // true = waiting for driver to settle
 
-// ==[ EVENT RING BUFFER ]== small queue; low-pri sounds do not stack
-static constexpr uint8_t QUEUE_SIZE = 2;
+// ==[ EVENT RING BUFFER ]== enlarged; low-pri sounds do not stack
+static constexpr uint8_t QUEUE_SIZE = 6;
 static Event eventQueue[QUEUE_SIZE];
 static volatile uint8_t queueHead = 0;  // next write position
 static volatile uint8_t queueTail = 0;  // next read position
@@ -662,11 +667,13 @@ void play(Event event) {
     // Priority events (captures/celebrations) interrupt anything else
     bool isPriority = isPriorityEvent(event);
     if (isPriority && currentSequence != nullptr) {
-        // Interrupt current sound for priority feedback
+        // Interrupt current sound — let the driver settle in update() loop,
+        // not with a blocking delayMicroseconds() that freezes the MCU.
         M5.Speaker.stop();
-        delayMicroseconds(150);  // settle audio driver before next tone
         currentSequence = nullptr;
         currentStep = 0;
+        settling = true;
+        settleUntil = millis() + SPEAKER_SETTLE_MS;
         // Clear queue on priority
         taskENTER_CRITICAL(&queueMutex);
         queueHead = queueTail = 0;
@@ -696,14 +703,15 @@ void play(Event event) {
 }
 
 static void startSequence(const Note* seq) {
-    // Always stop residual speaker tone so notes never layer / feedback
+    // Stop any residual driver output — no blocking delay needed here
+    // because update() already waited SPEAKER_SETTLE_MS before calling us.
     M5.Speaker.stop();
-    delayMicroseconds(80);
 
     currentSequence = seq;
     currentStep = 0;
     stepStartTime = millis();
     inNote = true;
+    settling = false;
 
     // Apply current volume before starting playback
     applyVolume();
@@ -736,6 +744,12 @@ bool update() {
     }
     taskEXIT_CRITICAL(&queueMutex);
     
+    // Waiting for speaker driver to settle after stop/interrupt
+    if (settling) {
+        if (millis() < settleUntil) return true;
+        settling = false;
+    }
+
     if (hasEvents) {
         currentVolumeScale = eventVolumeScale(e);
         switch (e) {
@@ -923,37 +937,41 @@ bool update() {
     if (inNote) {
         // In note phase - wait for duration
         if (now - stepStartTime >= note.duration) {
-            // Note finished, enter pause phase
-            inNote = false;
-            stepStartTime = now;
-            
-            // If no pause, advance immediately
             if (note.pause == 0) {
+                // No gap — advance directly to next note.
+                // A 1-2ms natural gap between stop()+tone() is enough for
+                // the M5Stack I2S driver; no blocking delay needed.
                 currentStep++;
                 inNote = true;
                 stepStartTime = now;
-                
                 const Note& next = currentSequence[currentStep];
-                if (next.duration > 0 && next.freq > 0) {
+                if (next.duration == 0) {
+                    // End of sequence
+                    currentSequence = nullptr;
+                    currentStep = 0;
+                } else {
                     M5.Speaker.stop();
-                    delayMicroseconds(40);
-                    M5.Speaker.tone(next.freq, next.duration);
+                    if (next.freq > 0) M5.Speaker.tone(next.freq, next.duration);
                 }
+            } else {
+                // Enter explicit pause phase
+                inNote = false;
+                stepStartTime = now;
+                M5.Speaker.stop();
             }
         }
     } else {
         // In pause phase - wait for pause duration
         if (now - stepStartTime >= note.pause) {
-            // Pause finished, advance to next note
             currentStep++;
             inNote = true;
             stepStartTime = now;
-            
             const Note& next = currentSequence[currentStep];
-            if (next.duration > 0 && next.freq > 0) {
-                M5.Speaker.stop();
-                delayMicroseconds(40);
-                M5.Speaker.tone(next.freq, next.duration);
+            if (next.duration == 0) {
+                currentSequence = nullptr;
+                currentStep = 0;
+            } else {
+                if (next.freq > 0) M5.Speaker.tone(next.freq, next.duration);
             }
         }
     }

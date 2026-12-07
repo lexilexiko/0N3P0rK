@@ -46,6 +46,8 @@ uint8_t s_selected = 0;
 uint8_t s_scroll = 0;
 bool s_keyWas = false;
 uint32_t s_lastStatsMs = 0;
+// Saved soundLevel before muting via task manager (0 = not saved / already off)
+static uint8_t s_savedSoundLevel = 0;
 size_t s_freeHeap = 0;
 size_t s_largestBlock = 0;
 size_t s_minFreeHeap = 0;
@@ -65,7 +67,7 @@ const char* rowName(Row row) {
 bool rowActive(Row row) {
     switch (row) {
         case STOP_ALL: return false;
-        case SPEAKER: return M5.Speaker.isRunning();
+        case SPEAKER: return Config::personality().soundLevel > 0;
         case RADIO: return Cap::isRunning();
         case WIFI: return WiFi.getMode() != WIFI_OFF;
         case BLE: return BlePigMode::isRunning();
@@ -124,10 +126,9 @@ void rowInfo(Row row, char* out, size_t n) {
     if (!out || !n) return;
     out[0] = '\0';
     if (row == SPEAKER) {
-        const size_t held = SFX::speakerHeapEstimate();
-        if (!M5.Speaker.isRunning()) snprintf(out, n, "OFF");
-        else if (held) snprintf(out, n, "HEAP ~%uK", (unsigned)((held + 1023) / 1024));
-        else snprintf(out, n, "ON / HEAP ?");
+        uint8_t lvl = Config::personality().soundLevel;
+        if (lvl == 0) snprintf(out, n, "OFF (ENTER=ON)");
+        else          snprintf(out, n, "LVL %u (ENTER=OFF)", (unsigned)lvl);
         return;
     }
     if (!rowActive(row) && row != STOP_ALL) {
@@ -240,16 +241,25 @@ void stopRow(Row row) {
             }
             break;
         case SPEAKER: {
-            if (Mp3PlayerMode::isRunning()) Mp3PlayerMode::stop();
-            FmRadioMode::stopStream();
-            const uint32_t waitStart = millis();
-            while (FmRadioMode::isBusy() && (uint32_t)(millis() - waitStart) < 5000) {
-                vTaskDelay(pdMS_TO_TICKS(10));
+            auto& p = Config::personality();
+            if (p.soundLevel > 0) {
+                // Mute: save current level, set to 0
+                s_savedSoundLevel = p.soundLevel;
+                p.soundLevel = 0;
+                SFX::stop();
+                SFX::refreshVolume();
+                Config::save();
+                Display::showToast("SOUND OFF", 700);
+            } else {
+                // Unmute: restore saved level (default 3 if nothing saved)
+                p.soundLevel = s_savedSoundLevel > 0 ? s_savedSoundLevel : 3;
+                s_savedSoundLevel = 0;
+                SFX::refreshVolume();
+                Config::save();
+                char msg[24];
+                snprintf(msg, sizeof(msg), "SOUND ON LVL %u", (unsigned)p.soundLevel);
+                Display::showToast(msg, 700);
             }
-            if (FmRadioMode::isBusy() || !SFX::restartSpeaker())
-                Display::showToast("SPEAKER BUSY / ERROR", 1200);
-            else
-                Display::showToast("SPEAKER RESET", 900);
             break;
         }
         case RADIO: Cap::stop(); break;
@@ -335,7 +345,7 @@ void update() {
         Row selected = (Row)s_selected;
         stopRow(selected);
         if (selected == SPEAKER) {
-            return;
+            return;  // toast already shown inside stopRow
         } else if (selected == STOP_ALL && networkSyncActive())
             Display::showToast("STOPPED EXCEPT SYNC", 1200);
         else if (selected == WPA_SYNC || selected == PWN_SYNC)
