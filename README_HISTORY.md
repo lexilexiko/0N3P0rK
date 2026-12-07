@@ -6,6 +6,9 @@ Chronological release notes. Historical version labels are retained as recorded.
 
 ### 1.4.5
 
+- Release highlights: internet FM Radio, clock settings, an SD folder picker,
+  new wolf visit animations, and MP3 scanning both default and selected music
+  folders.
 - Added **FM Radio** beside MP3, with playback started only on `ENTER` and
   minimized background playback.
 - Added `/0N3P0rK/FmPig/stations.txt` for a bounded list of HTTP MP3 streams;
@@ -33,6 +36,8 @@ Chronological release notes. Historical version labels are retained as recorded.
   target workflows. The MP3 player scans its default and selected music folders.
 - Added an SD directory picker for choosing or clearing each configured path
   without typing it manually.
+- Added wolf visit animations: cautious stepping with pauses, a brief freeze
+  before chasing, and occasional peaceful sleep visits.
 
 ## Version history
 

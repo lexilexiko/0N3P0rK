@@ -12,8 +12,10 @@ For the chronological list of changes, see the
 [version history](README_HISTORY.md).
 Secret menu codes are **not** listed here (keep them private).
 
-> **Release note:** version **1.4.5** adds FM Radio and clock controls,
-> including manual local-time entry and repeatable Wi-Fi time synchronization.
+> **Release note:** version **1.4.5** adds internet FM Radio, clock controls,
+> an SD folder picker under **SET → SYSTEM → FOLDERS**, and new wolf visit
+> animations. The MP3 player can scan a selected music folder alongside its
+> standard playlist directory.
 
 ---
 
@@ -163,7 +165,7 @@ Z-order (back → front), modular files under `src/piglet/`:
 | **avatar** | Player pig + movement |
 | **friend_pig** | Companion pig (lv 40+) |
 | **cards_table** | Playable card-duel table (lv 45+) |
-| **wolf** | Visitor; can target player or friend |
+| **wolf** | Animated visitor; can target player or friend |
 | **mood** | Stats, speech bubbles, monologues |
 | **credits** | Level-50 thank-you roll |
 
@@ -176,6 +178,13 @@ Z-order (back → front), modular files under `src/piglet/`:
   during jumps and attack-hops.
 - **ANIM TEST** (SCENE): cycle demos with `-` / `=` on the farm  
 - **G0**: screen/sound off while some radio work can continue (as designed for capture)
+
+### Wolf visits
+
+The wolf now enters with short walking steps and pauses before deciding what
+to do. Some night visits are peaceful: the wolf curls up, closes its eyes, and
+rests before leaving. Other visits pause briefly, then continue into the usual
+chase behavior.
 
 Digging debris follows the farm season: soil and grass in spring/summer, soil and
 leaves in autumn, snow in winter, sand in the desert, and scene-tinted soil in
