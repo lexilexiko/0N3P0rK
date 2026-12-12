@@ -1999,7 +1999,7 @@ const char* bottomHint() {
             return showHelp ? "TYPE WIFI PASSWORD" : "TYPE  BS ERASE  ENT SAVE  ESC BACK";
         if (s_netN == 0)
             return showHelp ? "NO NETWORKS FOUND" : "R RESCAN  X X RESET ALL  ESC BACK";
-        return showHelp ? "SELECT HOME WIFI  * = PASSWORD SAVED" : "ENT PICK  R RESCAN  BKSP NEW PASS  X X RESET ALL  ESC BACK";
+        return showHelp ? "SELECT HOME WIFI  * = PASSWORD SAVED" : "ENT PICK  R RESCAN  B NEW PASS  X X RESET ALL  ESC BACK";
     }
     if (s_page == SettingsPage::STATUS)
         return showHelp ? "DEVICE AND STORAGE INFORMATION" : "^/v SCROLL  ESC BACK";
@@ -2090,6 +2090,8 @@ static void updateConnect() {
     bool erase = M5Cardputer.Keyboard.isKeyPressed(KEY_BACKSPACE) || keys.del;
     bool rescan = M5Cardputer.Keyboard.isKeyPressed('r') ||
                   M5Cardputer.Keyboard.isKeyPressed('R');
+    bool newPassword = M5Cardputer.Keyboard.isKeyPressed('b') ||
+                       M5Cardputer.Keyboard.isKeyPressed('B');
 
     if (s_conn == ConnPhase::PASS) {
         if (keys.enter) {
@@ -2171,8 +2173,8 @@ static void updateConnect() {
         SFX::play(SFX::MENU_CLICK);
         return;
     }
-    if (erase && s_netN > 0) {
-        // BKSP on a network: forget the remembered password and type a new one
+    if (newPassword && s_netN > 0) {
+        // B on a network: forget the remembered password and type a new one.
         strncpy(s_pickSsid, s_nets[s_netIdx].ssid, sizeof(s_pickSsid) - 1);
         s_pickSsid[sizeof(s_pickSsid) - 1] = '\0';
         knownForget(s_pickSsid);
