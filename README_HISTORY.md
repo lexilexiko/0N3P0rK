@@ -4,6 +4,26 @@
 
 Chronological release notes. Historical version labels are retained as recorded.
 
+### 1.4.6
+
+- Added **SEASON → REAL**, a separate live-weather mode; **AUTO** and manually
+  selected seasons retain the in-game weather and season cycle.
+- REAL selects winter at or below 0°C, spring above 0°C through 10°C, autumn
+  above 10°C through 20°C, and summer above 20°C. Live weather conditions
+  drive farm effects only in REAL mode.
+- Added real sunrise and sunset data for the selected METEO city, with a
+  gradual twilight transition in the farm sky.
+- Added persistent **METEO ON/OFF** controls. Turning METEO off stops
+  background weather requests and hides the live temperature without deleting
+  the saved city; **CLEAR** removes the city.
+- The farm can display the live temperature whenever METEO is enabled, even
+  when the season uses the in-game cycle.
+- The live clock HUD now displays only `HH:MM`; time sync retries multiple NTP
+  servers and reports when no time source responds.
+- Wired every folder choice currently exposed in **SET → SYSTEM → FOLDERS**:
+  **CAPTURES** is shared by capture/LOOT/sync workflows, while **MUSIC** and
+  **IR** use their selected directories.
+
 ### 1.4.5
 
 - Release highlights: internet FM Radio, clock settings, an SD folder picker,
@@ -32,8 +52,9 @@ Chronological release notes. Historical version labels are retained as recorded.
   remain unchanged.
 - Added **SET → SYSTEM → FOLDERS** with saved extra SD-path settings for LOOT,
   handshake captures, WPASec, Pwncrack, MP3, and IR. The paths are saved, but
-  only MUSIC is currently connected; the other paths are not yet wired to their
-  target workflows. The MP3 player scans its default and selected music folders.
+  at release time only MUSIC was connected. The remaining visible folder
+  workflows were wired in 1.4.6. The MP3 player scans its default and selected
+  music folders.
 - Added an SD directory picker for choosing or clearing each configured path
   without typing it manually.
 - Added wolf visit animations: cautious stepping with pauses, a brief freeze

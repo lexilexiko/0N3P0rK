@@ -1,6 +1,6 @@
 # 0N3P0rK — Project guide
 
-**Current version: 1.4.5**
+**Current version: 1.4.6**
 Firmware for **M5Cardputer** / **Cardputer ADV** (ESP32-S3).
 
 **Idea in one line:** a living pig on a small farm (Tamagotchi-style), and a Wi‑Fi / radio lab in the same barn.
@@ -12,10 +12,10 @@ For the chronological list of changes, see the
 [version history](README_HISTORY.md).
 Secret menu codes are **not** listed here (keep them private).
 
-> **Release note:** version **1.4.5** adds internet FM Radio, clock controls,
-> an SD folder picker under **SET → SYSTEM → FOLDERS**, and new wolf visit
-> animations. The MP3 player can scan a selected music folder alongside its
-> standard playlist directory.
+> **Release note:** version **1.4.6** adds live-weather season control,
+> real sunrise/sunset transitions, a persistent METEO on/off switch, improved
+> Wi-Fi time sync, and working custom SD folders for captures, music, and IR.
+> Live clock HUD now shows only the time.
 
 ---
 
@@ -71,7 +71,7 @@ All handshakes, wordlists, talk files, and the file manager live on **SD** (not 
 ### Ready binary
 
 ```text
-esptool.py --chip esp32s3 --port COMx write_flash 0x0 0N3P0rK_v1.4.5_*_Full.bin
+esptool.py --chip esp32s3 --port COMx write_flash 0x0 0N3P0rK_v1.4.6_*_Full.bin
 ```
 
 Or **M5Launcher** with a `*Launcher*.bin`.
@@ -101,7 +101,7 @@ pio run -t upload --upload-port COMx
    once before flashing.
 4. Insert the SD card and reboot.
 5. Open **SET → STATUS** and confirm that the displayed firmware version is
-   `1.4.5`.
+   `1.4.6`.
 
 Existing SD captures are not removed by a firmware update. NVS settings are
 loaded with compatibility defaults when an older configuration does not contain
@@ -195,6 +195,8 @@ RETRO / NOIR / CITY. Ants appear outside winter and RETRO.
 - Name, skin, season, sky mode, scroll speed, and a cyclic field width from
   **240 to 1230 px**. The field keeps scrolling across its boundary; its width
   sets the loop length.
+- **SEASON → REAL** uses the enabled METEO city's temperature and weather
+  conditions. Other seasons use the original in-game weather and season cycle.
 - **PIG → TREES → FLORA** — set fruit trees, decorative trees, and bushes
   independently from **1 to 3** each.
 - Trees and bushes are distributed across the configured field, regrow after
@@ -257,6 +259,14 @@ The on-screen hint changes with the duel phase, for example
 | **NOIR** | Night alley mood |
 | **CITY** (lv 25) | Urban ground, stall, trash, lamp, dirty skin option |
 | **DESERT** (lv 30) | Sand dunes, palms, cactus, sandstorm, coyote palette, no rain, bright sky |
+
+The **SEASON** setting also has **AUTO** and **REAL** modes. AUTO keeps the
+game's cycling seasons; selecting a season locks that game season. REAL is
+available when METEO is enabled and a city is selected: temperature maps to
+seasons as `≤0°C` winter, `>0–10°C` spring, `>10–20°C` autumn, and `>20°C`
+summer.
+In REAL, current weather conditions drive the farm weather, and the sky fades
+through twilight around the selected city's actual sunrise and sunset.
 
 ### Level roadmap
 
@@ -810,8 +820,10 @@ Open **SET → SYSTEM → CLOCK** for time settings:
   the displayed local time then follows the new offset.
 - **CLOCK** switches between **LIVE** time and the **GAME** clock. In LIVE
   mode and with sky mode set to AUTO, the farm day/night scene follows local
-  time as well as showing it in the HUD; GAME keeps the existing accelerated
-  farm cycle.
+  time; the HUD shows only `HH:MM`. GAME keeps the existing accelerated farm
+  cycle.
+- Time sync retries multiple NTP servers if a response is missed. If the
+  network cannot provide a time, the CLOCK row shows a sync failure status.
 
 The clock uses the device RTC when available. If RTC backup is unavailable, the
 last manually set or synchronized time is restored from NVS after reboot; time
@@ -819,6 +831,16 @@ spent powered off cannot be counted without a battery-backed RTC.
 Before the first successful Wi-Fi sync, local time uses UTC.
 While the farm is visible, the bottom bar shows badges only for active
 services: Wi-Fi, GPS, Bluetooth, MESH, MP3, FM Radio, and capture.
+
+### METEO
+
+Open **SET → SYSTEM → METEO** to search for and save a city. **METEO ON/OFF**
+controls live weather requests and the farm's live temperature display; turning
+it off preserves the selected city, while **CLEAR** removes it. METEO can stay
+on to show the temperature even when SEASON is AUTO or manually selected, but
+real weather effects and real sunrise/sunset transitions are used only with
+**PIG → SEASON → REAL**. If REAL is selected while METEO is off, the farm falls
+back to its in-game weather cycle.
 
 ### Extra SD folders
 
@@ -831,17 +853,14 @@ saved in device settings.
 
 | Setting | Intended use |
 | --- | --- |
-| **LOOT** | Include another folder when the farm looks for loot |
-| **HANDSHK** | Extra output folder for handshake captures |
-| **WPASEC** | Extra folder for WPASec synchronization |
-| **PWNCRK** | Extra folder scanned by Pwncrack |
-| **MUSIC** | Extra folder for the MP3 player |
-| **IR** | Extra folder for IR signal files |
+| **CAPTURES** | Additional capture directory used by LOOT and capture sync/check workflows |
+| **MUSIC** | Additional directory scanned by the MP3 player |
+| **IR** | Additional directory for loading and using IR signal files |
 
-**MUSIC** uses its selected folder in addition to the standard music folder.
-The other paths are saved but are not yet connected to their target workflows.
-The separate **LOOT** service menu still scans `/0N3P0rK/handshakes` and is
-unaffected by **FOLDERS → LOOT**.
+All folder choices currently shown in the picker are connected to their
+workflows. CAPTURES is shared by the capture-related tools; MUSIC and IR use
+their own selected directories. Each default SD path continues to work when no
+custom folder is selected.
 
 ### LED indicator
 
@@ -1187,7 +1206,7 @@ Put screenshots in **`docs/gallery/`** on the **default branch**, then refresh P
 
 ## Version history
 
-For the chronological release notes from the early builds through 1.4.5, see
+For the chronological release notes from the early builds through 1.4.6, see
 [README_HISTORY.md](README_HISTORY.md).
 
 ---

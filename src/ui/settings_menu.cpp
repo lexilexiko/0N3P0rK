@@ -2064,7 +2064,7 @@ const char* bottomHint() {
             if (s_page == SettingsPage::METEO) {
                 if (WeatherFetch::choosing) return "1/2/3 PICK CITY  ESC CANCEL";
                 if (it[s_idx].id == 81) return "ENT SEARCH CITY  ESC BACK";
-                if (it[s_idx].id == 85) return "ENT DISABLE REAL WEATHER  ESC BACK";
+                if (it[s_idx].id == 85) return "ENT TOGGLE METEO ON/OFF  ESC BACK";
                 if (it[s_idx].id == 86) return "ENT FORCE REFRESH NOW  ESC BACK";
                 return "1/2/3 PICK RESULT  ESC CANCEL";
             }
