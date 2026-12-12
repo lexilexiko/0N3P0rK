@@ -257,10 +257,11 @@ The on-screen hint changes with the duel phase, for example
 - Soft early ramp; from mid-levels a **flat** cost so late levels stay reachable  
 - **Max level 50**
 - The farm bottom bar shows progress toward the next level and the XP needed.
-- When no boost is active, each XP award has a **1-in-20** chance to start a
-  temporary boost. It lasts **30 seconds to 5 minutes**; shorter boosts can
-  reach **×100**, while a 5-minute boost is capped at **×10**. A toast and
-  jackpot sound announce it, and the farm bar shows its multiplier and timer.
+- When eligible, each XP award has a **1-in-100** chance to start a temporary
+  boost. A **30-, 60-, or 90-minute cooldown** follows each boost. Boosts last
+  **30 seconds to 5 minutes**; shorter boosts can reach **×100**, while a
+  5-minute boost is capped at **×10**. A toast and jackpot sound announce it,
+  and the farm bar shows its multiplier and timer.
 
 ---
 

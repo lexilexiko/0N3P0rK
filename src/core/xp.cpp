@@ -21,6 +21,8 @@ static bool s_allOnDisk = false;
 static uint32_t s_boostStartedAt = 0;
 static uint32_t s_boostDurationMs = 0;
 static uint8_t s_boostMultiplier = 1;
+static uint32_t s_boostCooldownUntil = 0;
+static bool s_boostOnCooldown = false;
 
 // Early soft ramp (lv 1..7). From lv 8 onward each level costs a flat amount:
 //   same XP as old climb 1→8 (9000) + 1000.
@@ -73,6 +75,15 @@ static bool boostActiveAt(uint32_t now) {
     return true;
 }
 
+static bool boostCooldownReady(uint32_t now) {
+    if (!s_boostOnCooldown) return true;
+    if ((int32_t)(now - s_boostCooldownUntil) >= 0) {
+        s_boostOnCooldown = false;
+        return true;
+    }
+    return false;
+}
+
 static void startBoost(uint32_t now) {
     const uint32_t durationSeconds = (uint32_t)random(30, 301);
     const uint32_t scaledDuration = durationSeconds - 30;
@@ -84,6 +95,12 @@ static void startBoost(uint32_t now) {
     s_boostDurationMs = durationSeconds * 1000u;
     s_boostMultiplier =
         (uint8_t)random(minMultiplier, (long)maxMultiplier + 1);
+    static const uint8_t cooldownMinutes[] = {30, 60, 90};
+    const uint8_t cooldown =
+        cooldownMinutes[random(0, (long)(sizeof(cooldownMinutes) /
+                                         sizeof(cooldownMinutes[0])))];
+    s_boostCooldownUntil = now + (uint32_t)cooldown * 60u * 1000u;
+    s_boostOnCooldown = true;
 }
 
 static void announceBoost() {
@@ -289,7 +306,7 @@ void XP::addXP(uint16_t amount) {
     if (s_xp >= cap) return;
     const uint32_t now = millis();
     bool startedBoost = false;
-    if (!boostActiveAt(now) && random(20) == 0) {
+    if (!boostActiveAt(now) && boostCooldownReady(now) && random(100) == 0) {
         startBoost(now);
         startedBoost = true;
     }
