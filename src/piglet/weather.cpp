@@ -591,16 +591,6 @@ static void updateSeasonCycle(uint32_t now) {
         return;
     }
     if (now - seasonStartedMs >= SEASON_CYCLE_MS) {
-        // If real weather reports snow/freeze, force winter in AUTO mode
-        if (LiveWeather::enabled && LiveWeather::valid) {
-            int c = LiveWeather::code;
-            bool liveSnow = (c >= 71 && c <= 77) || c == 85 || c == 86;
-            bool liveFreezing = LiveWeather::temperature <= 0.0f;
-            if (liveSnow || liveFreezing) {
-                setActiveSeason(Season::WINTER, now, activeSeason != Season::WINTER);
-                return;
-            }
-        }
         uint8_t cur = (uint8_t)activeSeason;
         if (cur >= SEASON_COUNT) cur = 0;
         Season next = (Season)((cur + 1) % SEASON_COUNT);
@@ -765,17 +755,21 @@ static Phase liveWeatherPhase() {
     return Phase::CLEAR;
 }
 
+static bool liveWeatherModeActive() {
+    return Config::personality().seasonMode == (uint8_t)SeasonMode::REAL &&
+           LiveWeather::enabled && LiveWeather::valid;
+}
+
 static bool  liveApplied   = false;       // real weather currently drives the scene
 static Phase lastLivePhase = Phase::CLEAR; // last real phase we applied
 
 static void updateWeatherCycle(uint32_t now) {
     if (phaseStartMs == 0) {
         // First boot: start from real weather if available, else clear
-        Phase start = (LiveWeather::enabled && LiveWeather::valid)
-                      ? liveWeatherPhase() : Phase::CLEAR;
+        Phase start = liveWeatherModeActive() ? liveWeatherPhase() : Phase::CLEAR;
         applyPhase(start, now);
         phaseDurationMs = (uint32_t)random(20000, 35000);
-        if (LiveWeather::enabled && LiveWeather::valid) {
+        if (liveWeatherModeActive()) {
             liveApplied = true;
             lastLivePhase = start;
         }
@@ -784,7 +778,7 @@ static void updateWeatherCycle(uint32_t now) {
 
     // Real weather mode: apply when data first arrives and whenever the real
     // phase changes (not on every refresh, so effects are not restarted).
-    if (LiveWeather::enabled && LiveWeather::valid) {
+    if (liveWeatherModeActive()) {
         Phase target = liveWeatherPhase();
         if (!liveApplied || target != lastLivePhase) {
             liveApplied   = true;

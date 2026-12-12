@@ -158,7 +158,8 @@ static uint16_t computeNightTarget(uint32_t now) {
 
     if (Clock::isLiveMode()) {
         time_t epoch = 0;
-        if (LiveWeather::enabled && LiveWeather::valid &&
+        if (Config::personality().seasonMode == (uint8_t)SeasonMode::REAL &&
+            LiveWeather::enabled && LiveWeather::valid &&
             LiveWeather::solarValid && Clock::getEpoch(epoch)) {
             const LiveWeather::SolarDay& today = LiveWeather::solarDays[1];
             if (today.sunset > today.sunrise) {
@@ -503,22 +504,14 @@ void getHud(char* out, size_t len) {
     out[0] = '\0';
     const char* sn = Weather::getSeasonShort();
     Season season = Weather::getActiveSeason();
-    int hour = -1, minute = 0, mins = 0;
     struct tm timeinfo{};
     const bool live = Clock::isLiveMode() && Clock::getLocalTime(timeinfo);
     if (live) {
-        hour = timeinfo.tm_hour;
-        minute = timeinfo.tm_min;
-        mins = hour * 60 + minute;
+        snprintf(out, len, "%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min);
+        return;
     }
 
     const uint8_t sky = Config::personality().skyMode;
-    if (live && (sky == (uint8_t)SkyMode::DAY ||
-                 sky == (uint8_t)SkyMode::NIGHT)) {
-        snprintf(out, len, "%02d:%02d %c %s", hour, minute,
-                 sky == (uint8_t)SkyMode::NIGHT ? 'N' : 'D', sn);
-        return;
-    }
     if (!live && sky == (uint8_t)SkyMode::DAY) {
         snprintf(out, len, "DAY %s", sn);
         return;
@@ -529,30 +522,6 @@ void getHud(char* out, size_t len) {
     }
 
     char phase = isNight() ? 'N' : 'D';
-    if (hour >= 0) {
-        int dawn0, dusk0;
-        if (season == Season::SUMMER) {
-            dawn0 = 4 * 60; dusk0 = 20 * 60;
-        } else if (season == Season::WINTER) {
-            dawn0 = 8 * 60; dusk0 = 15 * 60;
-        } else {
-            dawn0 = 5 * 60; dusk0 = 17 * 60;
-        }
-        int leftMin;
-        if (!isNight()) {
-            leftMin = dusk0 - mins;
-            if (leftMin < 0) leftMin += 24 * 60;
-        } else {
-            leftMin = dawn0 - mins;
-            if (leftMin < 0) leftMin += 24 * 60;
-        }
-        if (leftMin >= 60)
-            snprintf(out, len, "%02d:%02d %c %s", hour, minute, phase, sn);
-        else
-            snprintf(out, len, "%02d:%02d %c%dm %s", hour, minute, phase, leftMin, sn);
-        return;
-    }
-
     uint32_t sec = (millis() / 1000u) % 360u;
     uint32_t dayS, duskS, nightS, dawnS;
     if (season == Season::SUMMER) {

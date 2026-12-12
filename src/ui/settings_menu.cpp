@@ -132,14 +132,16 @@ static const uint8_t SYSTEM_N = sizeof(SYSTEM) / sizeof(SYSTEM[0]);
 //   82 = ACTION: select result 0
 //   83 = ACTION: select result 1
 //   84 = ACTION: select result 2
-//   85 = ACTION: clear city (disable real weather)
+//   85 = ACTION: enable/disable METEO
 //   86 = ACTION: force refresh
 //   87 = VALUE: update period in minutes
+//   88 = ACTION: clear saved city
 static const Item METEO_ITEMS_BASE[] = {
     {"CITY",    Kind::TEXT,   80, 0, 0, 0},
     {"EVERY",   Kind::VALUE,  87, 1, 180, 1},
     {"SEARCH",  Kind::ACTION, 81, 0, 0, 0},
-    {"CLEAR",   Kind::ACTION, 85, 0, 0, 0},
+    {"METEO",   Kind::ACTION, 85, 0, 0, 0},
+    {"CLEAR",   Kind::ACTION, 88, 0, 0, 0},
     {"REFRESH", Kind::ACTION, 86, 0, 0, 0},
 };
 static const uint8_t METEO_ITEMS_BASE_N = sizeof(METEO_ITEMS_BASE) / sizeof(METEO_ITEMS_BASE[0]);
@@ -649,7 +651,7 @@ static const char* const H_SYSTEM[] = {
     "RGB LED BRIGHTNESS.",
     "REAL TIME AND FARM CLOCK OPTIONS.",
     "CUSTOM SD PATHS FOR EACH FUNCTION.",
-    "REAL WEATHER FROM OPEN-METEO. SET CITY TO ENABLE."
+    "TOGGLE METEO. REAL SEASON USES LIVE WEATHER."
 };
 static const char* const H_CLOCK[] = {
     "TYPE HHMM. ENTER TO SET LOCAL TIME.",
@@ -1107,8 +1109,9 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
     if (it.kind == Kind::ACTION && s_page == SettingsPage::METEO) {
         switch (it.id) {
             case 81: snprintf(out, len, WeatherFetch::searched ? "AGAIN" : "GO"); break;
-            case 85: snprintf(out, len, LiveWeather::enabled ? "DISABLE" : "OFF"); break;
+            case 85: snprintf(out, len, LiveWeather::enabled ? "ON" : "OFF"); break;
             case 86: snprintf(out, len, LiveWeather::valid   ? "NOW" : "---"); break;
+            case 88: snprintf(out, len, WeatherFetch::saved.name.isEmpty() ? "---" : "SET"); break;
             default: out[0] = '\0'; break;
         }
         return;
@@ -2777,10 +2780,18 @@ void update() {
                     }
                 }
             } else if (cur.id == 85) {
-                // CLEAR city
+                const bool enabled = !LiveWeather::enabled;
+                if (!WeatherFetch::setEnabled(enabled)) {
+                    SFX::play(SFX::ERROR);
+                    Display::showToast("SET CITY FIRST", 1000);
+                    return;
+                }
+                SFX::play(SFX::CONFIRM);
+                Display::showToast(enabled ? "METEO ON" : "METEO OFF", 900);
+            } else if (cur.id == 88) {
                 WeatherFetch::clearCity();
                 SFX::play(SFX::CONFIRM);
-                Display::showToast("REAL WEATHER OFF", 900);
+                Display::showToast("CITY CLEARED", 900);
             } else if (cur.id == 86) {
                 // REFRESH
                 WeatherFetch::requestRefresh();

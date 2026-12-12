@@ -45,7 +45,7 @@ static const char* skyLabel(int c) {
 }
 
 String weatherLabel() {
-    if (!LiveWeather::enabled) return "GAME WEATHER";
+    if (!LiveWeather::enabled) return "METEO OFF";
     if (!LiveWeather::valid)   return weatherStatus;
     return saved.name.substring(0, 12) + " " +
            String((int)LiveWeather::temperature) + "C " +
@@ -219,10 +219,7 @@ void choose(int i) {
     p.end();
     choosing = false;
     status   = "SAVED: " + saved.name;
-    LiveWeather::enabled = true;
-    LiveWeather::valid   = false;
-    LiveWeather::solarValid = false;
-    lastAttempt = 0;  // fetch on the next update()
+    setEnabled(true);
 }
 
 void clearCity() {
@@ -234,12 +231,32 @@ void clearCity() {
     p.remove("zone");
     p.remove("lat");
     p.remove("lon");
+    p.remove("enabled");
     p.end();
     LiveWeather::enabled = false;
     LiveWeather::valid   = false;
     LiveWeather::solarValid = false;
     weatherCity   = "";
     weatherStatus = "CHOOSE CITY IN METEO";
+}
+
+bool setEnabled(bool enabled) {
+    if (enabled && saved.name.isEmpty()) return false;
+    LiveWeather::enabled = enabled;
+    LiveWeather::valid = false;
+    LiveWeather::solarValid = false;
+    if (enabled) {
+        lastAttempt = 0;
+        weatherStatus = "REFRESH REQUESTED";
+    } else {
+        weatherStatus = "METEO OFF";
+    }
+
+    Preferences p;
+    p.begin("pig-place", false);
+    p.putBool("enabled", enabled);
+    p.end();
+    return true;
 }
 
 int intervalMin() { return s_intervalMin; }
@@ -268,9 +285,10 @@ void begin() {
     saved.lat    = p.getFloat ("lat",    0);
     saved.lon    = p.getFloat ("lon",    0);
     s_intervalMin = p.getUShort("mins", 15);
+    const bool enabled = p.getBool("enabled", saved.name.length() > 0);
     p.end();
     if (s_intervalMin < 1 || s_intervalMin > 180) s_intervalMin = 15;
-    LiveWeather::enabled  = saved.name.length() > 0;
+    LiveWeather::enabled  = enabled && saved.name.length() > 0;
     LiveWeather::southern = saved.lat < 0;
 }
 
@@ -293,7 +311,7 @@ static bool canFetchNow() {
 }
 
 void update() {
-    if (saved.name.isEmpty()) return;
+    if (!LiveWeather::enabled || saved.name.isEmpty()) return;
 
     // Drop stale data (e.g. WiFi lost for a long time) so the farm does not
     // keep showing an old temperature and weather.

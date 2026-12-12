@@ -25,6 +25,7 @@ void   update();
 void   search();
 void   choose(int i);
 void   clearCity();
+bool   setEnabled(bool enabled);
 void   requestRefresh();
 int    intervalMin();            // update period in minutes (user setting)
 void   setIntervalMin(int minutes);
