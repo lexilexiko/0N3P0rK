@@ -17,6 +17,15 @@ Secret menu codes are **not** listed here (keep them private).
 > Wi-Fi time sync, and working custom SD folders for captures, music, and IR.
 > Live clock HUD now shows only the time.
 
+## ❄️🎄 Merry Christmas & Happy Holidays! 🎄❄️
+
+To everyone who supports 0N3P0rK and everyone who helped bring it to life:
+thank you for the ideas, testing, feedback, and contributions. Wishing you a
+happy upcoming Christmas!
+
+A special Christmas greeting to my friend [@0ct0sec](https://github.com/0ct0sec),
+and thanks for the support and inspiration.
+
 ---
 
 ## Table of contents
@@ -245,6 +254,11 @@ The on-screen hint changes with the duel phase, for example
 
 - Soft early ramp; from mid-levels a **flat** cost so late levels stay reachable  
 - **Max level 50**
+- The farm bottom bar shows progress toward the next level and the XP needed.
+- When no boost is active, each XP award has a **1-in-20** chance to start a
+  temporary boost. It lasts **30 seconds to 5 minutes**; shorter boosts can
+  reach **×100**, while a 5-minute boost is capped at **×10**. A toast and
+  jackpot sound announce it, and the farm bar shows its multiplier and timer.
 
 ---
 
@@ -1218,6 +1232,7 @@ For **education and authorized testing** only. You are responsible for how you u
 License: see `LICENSE`.  
 Not affiliated with M5Stack.
 
-**Thanks** to everyone who tested builds, to the Cardputer community, and to **Oct0sec** for handshake-path inspiration.
+**Thanks** to everyone who tested builds, to the Cardputer community, and to
+[@0ct0sec](https://github.com/0ct0sec) for handshake-path inspiration.
 
 **0N3P0rK** — oink responsibly.
