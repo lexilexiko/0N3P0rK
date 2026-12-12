@@ -30,6 +30,7 @@
 #include "../piglet/seasonal_fx.h"
 #include "../audio/sfx.h"
 #include "../core/config.h"
+#include "../net/weather_fetch.h"
 #include <M5Cardputer.h>
 #include <stdio.h>
 
@@ -74,6 +75,7 @@ void begin() {
     s_mode = AppMode::FARM;
     Menu::begin();
     TaskManager::begin();
+    WeatherFetch::begin();
     pinMode(0, INPUT_PULLUP);
     s_g0Was = digitalRead(0) == LOW;
     if (Config::gps().enabled) GpsMode::start();
@@ -331,6 +333,7 @@ void loop() {
     s_g0Was = g0;
     GpsMode::update();
     MeshPig::update();
+    WeatherFetch::update();
     if (Display::isScreenForcedOff()) return;
 
     // Any key wakes the dimmed backlight (not only isChange, not only FARM).

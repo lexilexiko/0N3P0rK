@@ -4,6 +4,7 @@
 #include "../core/app.h"
 #include "../core/config.h"
 #include "../core/xp.h"
+#include "../core/live_weather.h"
 #include "../piglet/avatar.h"
 #include "../piglet/ground.h"
 #include "../piglet/cards_table.h"
@@ -1084,6 +1085,13 @@ void Display::drawBottomBar() {
                 left[0] = '\0';
                 break;
         }
+    }
+
+    // Farm only: real temperature at the right edge (left of the activity icons).
+    if (App::mode() == AppMode::FARM && !App::windowHidden() && !rightName[0] &&
+        LiveWeather::enabled && LiveWeather::valid) {
+        const float t = LiveWeather::temperature;
+        snprintf(rightName, sizeof(rightName), "%dC", (int)(t < 0 ? t - 0.5f : t + 0.5f));
     }
 
     // When capture stays active behind a tool/menu, rotate its controls into

@@ -8,6 +8,7 @@
 #include "../core/config.h"
 #include "../core/xp.h"
 #include "../audio/sfx.h"
+#include "../core/live_weather.h"
 #include <esp_random.h>
 
 namespace Weather {
@@ -577,6 +578,16 @@ static void updateSeasonCycle(uint32_t now) {
         return;
     }
     if (now - seasonStartedMs >= SEASON_CYCLE_MS) {
+        // If real weather reports snow/freeze, force winter in AUTO mode
+        if (LiveWeather::enabled && LiveWeather::valid) {
+            int c = LiveWeather::code;
+            bool liveSnow = (c >= 71 && c <= 77) || c == 85 || c == 86;
+            bool liveFreezing = LiveWeather::temperature <= 0.0f;
+            if (liveSnow || liveFreezing) {
+                setActiveSeason(Season::WINTER, now, activeSeason != Season::WINTER);
+                return;
+            }
+        }
         uint8_t cur = (uint8_t)activeSeason;
         if (cur >= SEASON_COUNT) cur = 0;
         Season next = (Season)((cur + 1) % SEASON_COUNT);
@@ -730,14 +741,52 @@ static Phase pickNextPhase(Phase cur) {
     return Phase::CLEAR;
 }
 
+// Map WMO weather code → scene Phase
+static Phase liveWeatherPhase() {
+    int c = LiveWeather::code;
+    if (c >= 95)                           return Phase::STORM;
+    if ((c >= 71 && c <= 77) || c == 85 || c == 86) return Phase::RAIN;  // snow → rain (scene has snow in winter)
+    if (c >= 51)                           return Phase::RAIN;
+    if (c >= 45)                           return Phase::CLOUDY;
+    if (c >= 1)                            return Phase::CLOUDY;
+    return Phase::CLEAR;
+}
+
+static bool  liveApplied   = false;       // real weather currently drives the scene
+static Phase lastLivePhase = Phase::CLEAR; // last real phase we applied
+
 static void updateWeatherCycle(uint32_t now) {
     if (phaseStartMs == 0) {
-        // First boot: start clear, then natural cycle
-        applyPhase(Phase::CLEAR, now);
-        // First rain not too far away so user sees it soon
+        // First boot: start from real weather if available, else clear
+        Phase start = (LiveWeather::enabled && LiveWeather::valid)
+                      ? liveWeatherPhase() : Phase::CLEAR;
+        applyPhase(start, now);
         phaseDurationMs = (uint32_t)random(20000, 35000);
+        if (LiveWeather::enabled && LiveWeather::valid) {
+            liveApplied = true;
+            lastLivePhase = start;
+        }
         return;
     }
+
+    // Real weather mode: apply when data first arrives and whenever the real
+    // phase changes (not on every refresh, so effects are not restarted).
+    if (LiveWeather::enabled && LiveWeather::valid) {
+        Phase target = liveWeatherPhase();
+        if (!liveApplied || target != lastLivePhase) {
+            liveApplied   = true;
+            lastLivePhase = target;
+            applyPhase(target, now);
+        }
+        return;
+    }
+    if (liveApplied) {
+        // Real weather turned off or went stale: let the game cycle take over now
+        liveApplied = false;
+        phaseDurationMs = 0;
+    }
+
+    // Game cycle: mood-driven random transitions
     if (now - phaseStartMs >= phaseDurationMs) {
         applyPhase(pickNextPhase(weatherPhase), now);
     }

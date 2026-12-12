@@ -22,6 +22,8 @@
 #include "../build_info.h"
 #include "../modes/gpspig.h"
 #include "../modes/mesh_pig.h"
+#include "../net/weather_fetch.h"
+#include "../core/live_weather.h"
 #include <M5Cardputer.h>
 #include <SD.h>
 #include <WiFi.h>
@@ -119,8 +121,28 @@ static const Item SYSTEM[] = {
     {"LED BRIGHT",Kind::VALUE, 5, 0, 100, 5},
     {"CLOCK",     Kind::ACTION, 6, 0, 0, 0},
     {"FOLDERS",   Kind::ACTION, 7, 0, 0, 0},
+    {"METEO",     Kind::ACTION, 8, 0, 0, 0},
 };
 static const uint8_t SYSTEM_N = sizeof(SYSTEM) / sizeof(SYSTEM[0]);
+
+// ── METEO ─────────────────────────────────────────────────────────────────────
+// IDs 80-89 reserved for METEO page.
+//   80 = text input (city search query)
+//   81 = ACTION: search now
+//   82 = ACTION: select result 0
+//   83 = ACTION: select result 1
+//   84 = ACTION: select result 2
+//   85 = ACTION: clear city (disable real weather)
+//   86 = ACTION: force refresh
+//   87 = VALUE: update period in minutes
+static const Item METEO_ITEMS_BASE[] = {
+    {"CITY",    Kind::TEXT,   80, 0, 0, 0},
+    {"EVERY",   Kind::VALUE,  87, 1, 180, 1},
+    {"SEARCH",  Kind::ACTION, 81, 0, 0, 0},
+    {"CLEAR",   Kind::ACTION, 85, 0, 0, 0},
+    {"REFRESH", Kind::ACTION, 86, 0, 0, 0},
+};
+static const uint8_t METEO_ITEMS_BASE_N = sizeof(METEO_ITEMS_BASE) / sizeof(METEO_ITEMS_BASE[0]);
 
 // ── FOLDERS ──────────────────────────────────────────────────────────────────
 // Each entry lets the user set an extra SD path for that function.
@@ -626,7 +648,8 @@ static const char* const H_SYSTEM[] = {
     "CARDPUTER RGB ON/OFF.",
     "RGB LED BRIGHTNESS.",
     "REAL TIME AND FARM CLOCK OPTIONS.",
-    "CUSTOM SD PATHS FOR EACH FUNCTION."
+    "CUSTOM SD PATHS FOR EACH FUNCTION.",
+    "REAL WEATHER FROM OPEN-METEO. SET CITY TO ENABLE."
 };
 static const char* const H_CLOCK[] = {
     "TYPE HHMM. ENTER TO SET LOCAL TIME.",
@@ -715,6 +738,7 @@ struct NetRow {
     char ssid[33];
     int8_t rssi;
     bool open;
+    bool known;   // password already remembered
 };
 
 static bool s_active = false;
@@ -768,6 +792,7 @@ static const Item* items(uint8_t* n) {
     if (s_page == SettingsPage::FOLDERS) { *n = FOLDERS_ITEMS_N; return FOLDERS_ITEMS; }
     if (s_page == SettingsPage::CONNECT) { *n = 0; return nullptr; }
     if (s_page == SettingsPage::STATUS) { *n = 0; return nullptr; }
+    if (s_page == SettingsPage::METEO) { *n = METEO_ITEMS_BASE_N; return METEO_ITEMS_BASE; }
     *n = SCENE_N;
     return SCENE;
 }
@@ -877,6 +902,8 @@ static bool isRadioPage() {
 }
 
 static int getValue(const Item& it) {
+    if (s_page == SettingsPage::METEO && it.id == 87)
+        return WeatherFetch::intervalMin();
     PersonalityConfig& p = Config::personality();
     RadioConfig& r = Config::radio();
     BleConfig& b = Config::ble();
@@ -1006,6 +1033,12 @@ static int getValue(const Item& it) {
 
 static void formatValue(const Item& it, char* out, size_t len, bool editing) {
     if (it.kind == Kind::TEXT) {
+        if (it.id == 80) {
+            // METEO city query input
+            if (s_text && s_textTarget == 80) snprintf(out, len, ">%s", s_edit);
+            else snprintf(out, len, "%s", WeatherFetch::query.length() ? WeatherFetch::query.c_str() : "---");
+            return;
+        }
         if (it.id == 16) {
             if (s_text) snprintf(out, len, ">%s", s_edit);
             else snprintf(out, len, XP::allUnlocked() ? "OPEN" : "----");
@@ -1070,6 +1103,15 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
         out[len - 1] = '\0';
         return;
     }
+    if (it.kind == Kind::ACTION && s_page == SettingsPage::METEO) {
+        switch (it.id) {
+            case 81: snprintf(out, len, WeatherFetch::searched ? "AGAIN" : "GO"); break;
+            case 85: snprintf(out, len, LiveWeather::enabled ? "DISABLE" : "OFF"); break;
+            case 86: snprintf(out, len, LiveWeather::valid   ? "NOW" : "---"); break;
+            default: out[0] = '\0'; break;
+        }
+        return;
+    }
     if (it.kind == Kind::ACTION && s_page == SettingsPage::FOLDERS &&
         it.id >= 40 && it.id <= 45) {
         const char* path = foldersBuf(it.id);
@@ -1097,7 +1139,9 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
     }
     char raw[20];
     raw[0] = '\0';
-    if (isSceneSettingsPage()) {
+    if (s_page == SettingsPage::METEO && it.id == 87) {
+        snprintf(raw, sizeof(raw), "%dMIN", getValue(it));
+    } else if (isSceneSettingsPage()) {
         if (it.id == 1) strncpy(raw, skinName((uint8_t)getValue(it)), sizeof(raw) - 1);
         else if (it.id == 2) strncpy(raw, seasonName((uint8_t)getValue(it)), sizeof(raw) - 1);
         else if (it.id == 3) strncpy(raw, skyName((uint8_t)getValue(it)), sizeof(raw) - 1);
@@ -1197,6 +1241,17 @@ static void formatValue(const Item& it, char* out, size_t len, bool editing) {
 }
 
 static bool setValue(const Item& it, int v) {
+    if (s_page == SettingsPage::METEO && it.id == 87) {
+        static const int presets[] = {1, 5, 10, 15, 30, 60, 120, 180};
+        constexpr int N = sizeof(presets) / sizeof(presets[0]);
+        const int curMin = WeatherFetch::intervalMin();
+        int slot = 0;
+        while (slot + 1 < N && presets[slot] < curMin) slot++;
+        if (v > curMin && presets[slot] <= curMin && slot + 1 < N) slot++;
+        else if (v < curMin && slot > 0) slot--;
+        WeatherFetch::setIntervalMin(presets[slot]);
+        return true;
+    }
     PersonalityConfig& p = Config::personality();
     RadioConfig& r = Config::radio();
     BleConfig& b = Config::ble();
@@ -1701,6 +1756,112 @@ static void keepVisible(uint8_t n) {
     if (s_scroll + VIS > n && n >= VIS) s_scroll = (uint8_t)(n - VIS);
 }
 
+// ── Remembered WiFi networks ─────────────────────────────────────────────────
+// Every network you enter a password for is written to /0N3P0rK/wifi.txt on
+// the SD card, one line per network: SSID <TAB> PASSWORD. No limit on count.
+// Picking a known network in CONNECT then needs no typing.
+// The home network currently saved in Net:: counts as known too.
+static const char* const WIFI_FILE = "/0N3P0rK/wifi.txt";
+static const char* const WIFI_TMP  = "/0N3P0rK/wifi.tmp";
+
+static bool readLine(File& f, char* buf, size_t cap) {
+    size_t n = 0;
+    bool any = false;
+    while (f.available()) {
+        int c = f.read();
+        any = true;
+        if (c == '\n') break;
+        if (c == '\r') continue;
+        if (n + 1 < cap) buf[n++] = (char)c;
+    }
+    buf[n] = '\0';
+    return any;
+}
+
+static bool knownFileLookup(const char* ssid, char* pass, size_t len) {
+    if (!pass || len == 0) return false;
+    pass[0] = '\0';
+    if (!ssid || !ssid[0] || !Storage::available()) return false;
+    File f = SD.open(WIFI_FILE, FILE_READ);
+    if (!f) return false;
+    char line[112];
+    bool found = false;
+    while (readLine(f, line, sizeof(line))) {
+        char* tab = strchr(line, '\t');
+        if (!tab) continue;
+        *tab = '\0';
+        if (strcmp(line, ssid) == 0 && tab[1]) {
+            strncpy(pass, tab + 1, len - 1);
+            pass[len - 1] = '\0';
+            found = true;
+        }
+    }
+    f.close();
+    return found;
+}
+
+static bool knownLookup(const char* ssid, char* pass, size_t len) {
+    if (!pass || len == 0) return false;
+    pass[0] = '\0';
+    if (!ssid || !ssid[0]) return false;
+    const Net::Cfg& c = Net::cfg();
+    if (c.staSsid[0] && strcmp(c.staSsid, ssid) == 0 && c.staPass[0]) {
+        strncpy(pass, c.staPass, len - 1);
+        pass[len - 1] = '\0';
+        return true;
+    }
+    return knownFileLookup(ssid, pass, len);
+}
+
+// Rewrites wifi.txt without 'ssid' and, when addPass is given, appends it.
+static void knownRewrite(const char* ssid, const char* addPass) {
+    if (!ssid || !ssid[0] || !Storage::available()) return;
+    Storage::ensureDir(Storage::DIR_ROOT);
+    File out = SD.open(WIFI_TMP, FILE_WRITE);
+    if (!out) return;
+    const size_t sl = strlen(ssid);
+    File in = SD.open(WIFI_FILE, FILE_READ);
+    if (in) {
+        char line[112];
+        while (readLine(in, line, sizeof(line))) {
+            char* tab = strchr(line, '\t');
+            if (!tab) continue;
+            if ((size_t)(tab - line) == sl && strncmp(line, ssid, sl) == 0) continue;
+            out.print(line);
+            out.print('\n');
+        }
+        in.close();
+    }
+    if (addPass) {
+        out.print(ssid);
+        out.print('\t');
+        out.print(addPass);
+        out.print('\n');
+    }
+    out.close();
+    SD.remove(WIFI_FILE);
+    SD.rename(WIFI_TMP, WIFI_FILE);
+}
+
+static void knownRemember(const char* ssid, const char* pass) {
+    if (!ssid || !ssid[0] || !pass || !pass[0]) return;   // open networks need none
+    if (strpbrk(ssid, "\t\r\n") || strpbrk(pass, "\t\r\n")) return;
+    knownRewrite(ssid, pass);
+}
+
+static void knownForget(const char* ssid) {
+    knownRewrite(ssid, nullptr);
+}
+
+// Forget every remembered network and the saved home network.
+static void knownResetAll() {
+    if (Storage::available()) {
+        SD.remove(WIFI_FILE);
+        SD.remove(WIFI_TMP);
+    }
+    Net::clearSta();
+}
+
 static void scanWifi() {
     s_scanning = true;
     s_netN = 0;
@@ -1708,6 +1869,12 @@ static void scanWifi() {
     s_netScroll = 0;
     s_conn = ConnPhase::LIST;
     if (Cap::isRunning()) Cap::stop();
+    {   // make sure the network saved before this feature is in the file too
+        const Net::Cfg& c = Net::cfg();
+        char tmp[65];
+        if (c.staSsid[0] && c.staPass[0] && !knownFileLookup(c.staSsid, tmp, sizeof(tmp)))
+            knownRemember(c.staSsid, c.staPass);
+    }
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     WiFi.disconnect(false, false);
@@ -1723,6 +1890,8 @@ static void scanWifi() {
         r.rssi = (int8_t)WiFi.RSSI(i);
         wifi_auth_mode_t enc = WiFi.encryptionType(i);
         r.open = (enc == WIFI_AUTH_OPEN);
+        char known[65];
+        r.known = !r.open && knownLookup(r.ssid, known, sizeof(known));
         s_netN++;
     }
     WiFi.scanDelete();
@@ -1731,6 +1900,8 @@ static void scanWifi() {
 
 static void saveHomeWifi(const char* pass) {
     Net::setSta(s_pickSsid, pass ? pass : "");
+    knownRemember(s_pickSsid, pass);
+    if (s_netIdx < s_netN && pass && pass[0]) s_nets[s_netIdx].known = true;
     Display::showToast("WIFI SAVED", 1000);
 }
 
@@ -1767,6 +1938,9 @@ bool isTyping() {
 
 void hide() {
     if (s_page == SettingsPage::CLOCK) leaveClockSettings();
+    // CONNECT scans in STA mode; switch the radio off again so the Wi icon
+    // and its RAM do not stay on the farm after leaving the page.
+    if (s_page == SettingsPage::CONNECT) Net::leaveHome();
     s_folderPicking = false;
     freeFolderEntries();
     s_active = false;
@@ -1824,8 +1998,8 @@ const char* bottomHint() {
         if (s_conn == ConnPhase::PASS)
             return showHelp ? "TYPE WIFI PASSWORD" : "TYPE  BS ERASE  ENT SAVE  ESC BACK";
         if (s_netN == 0)
-            return showHelp ? "NO NETWORKS FOUND" : "R RESCAN  ESC BACK";
-        return showHelp ? "SELECT HOME WIFI" : "^/v PICK  ENT SELECT  R RESCAN  ESC BACK";
+            return showHelp ? "NO NETWORKS FOUND" : "R RESCAN  X X RESET ALL  ESC BACK";
+        return showHelp ? "SELECT HOME WIFI  * = PASSWORD SAVED" : "ENT PICK  R RESCAN  BKSP NEW PASS  X X RESET ALL  ESC BACK";
     }
     if (s_page == SettingsPage::STATUS)
         return showHelp ? "DEVICE AND STORAGE INFORMATION" : "^/v SCROLL  ESC BACK";
@@ -1878,10 +2052,18 @@ const char* bottomHint() {
         }
         if (it[s_idx].kind == Kind::TOGGLE) return "ENT TOGGLE  ^/v MOVE  ESC BACK";
         if (it[s_idx].kind == Kind::TEXT) {
+            if (it[s_idx].id == 80) return "ENT TYPE CITY NAME THEN ENTER  ESC BACK";
             if (it[s_idx].id == 16) return "ENT TYPE CODE  ESC BACK";
             return "ENT TYPE NAME  ESC BACK";
         }
         if (it[s_idx].kind == Kind::ACTION) {
+            if (s_page == SettingsPage::METEO) {
+                if (WeatherFetch::choosing) return "1/2/3 PICK CITY  ESC CANCEL";
+                if (it[s_idx].id == 81) return "ENT SEARCH CITY  ESC BACK";
+                if (it[s_idx].id == 85) return "ENT DISABLE REAL WEATHER  ESC BACK";
+                if (it[s_idx].id == 86) return "ENT FORCE REFRESH NOW  ESC BACK";
+                return "1/2/3 PICK RESULT  ESC CANCEL";
+            }
             if (s_page == SettingsPage::RADIO && it[s_idx].id == 60)
                 return "ENT OPEN EDITOR  ESC BACK";
             if (s_page == SettingsPage::FOLDERS)
@@ -1953,6 +2135,30 @@ static void updateConnect() {
         SFX::play(SFX::CLICK);
         return;
     }
+    {
+        // X twice within 3 s = forget ALL remembered networks (edge triggered)
+        static bool xWas = false;
+        static uint32_t askMs = 0;
+        const bool xNow = M5Cardputer.Keyboard.isKeyPressed('x') ||
+                          M5Cardputer.Keyboard.isKeyPressed('X');
+        const bool xEdge = xNow && !xWas;
+        xWas = xNow;
+        if (xEdge) {
+            const uint32_t now = millis();
+            if (askMs && now - askMs < 3000) {
+                askMs = 0;
+                knownResetAll();
+                for (uint8_t i = 0; i < s_netN; i++) s_nets[i].known = false;
+                Display::showToast("ALL NETS RESET", 1200);
+                SFX::play(SFX::CONFIRM);
+            } else {
+                askMs = now;
+                Display::showToast("X AGAIN = FORGET ALL", 2500);
+                SFX::play(SFX::CLICK);
+            }
+            return;
+        }
+    }
     if (up && s_netIdx > 0) {
         s_netIdx--;
         if (s_netIdx < s_netScroll) s_netScroll = s_netIdx;
@@ -1965,12 +2171,31 @@ static void updateConnect() {
         SFX::play(SFX::MENU_CLICK);
         return;
     }
+    if (erase && s_netN > 0) {
+        // BKSP on a network: forget the remembered password and type a new one
+        strncpy(s_pickSsid, s_nets[s_netIdx].ssid, sizeof(s_pickSsid) - 1);
+        s_pickSsid[sizeof(s_pickSsid) - 1] = '\0';
+        knownForget(s_pickSsid);
+        s_nets[s_netIdx].known = false;
+        s_pickOpen = false;
+        s_edit[0] = '\0';
+        s_conn = ConnPhase::PASS;
+        s_text = true;
+        SFX::play(SFX::MENU_CLICK);
+        return;
+    }
     if (!keys.enter || s_netN == 0) return;
     strncpy(s_pickSsid, s_nets[s_netIdx].ssid, sizeof(s_pickSsid) - 1);
     s_pickSsid[sizeof(s_pickSsid) - 1] = '\0';
     s_pickOpen = s_nets[s_netIdx].open;
     if (s_pickOpen) {
         saveHomeWifi("");
+        SFX::play(SFX::CONFIRM);
+        return;
+    }
+    char savedPass[65];
+    if (knownLookup(s_pickSsid, savedPass, sizeof(savedPass))) {
+        saveHomeWifi(savedPass);       // password already known - no typing
         SFX::play(SFX::CONFIRM);
         return;
     }
@@ -2082,6 +2307,16 @@ void update() {
 
     if (s_text) {
         if (keys.enter) {
+            if (s_textTarget == 80) {
+                // METEO: save city query and auto-search
+                WeatherFetch::query = s_edit;
+                s_text = false;
+                s_textTarget = -1;
+                SFX::play(SFX::MENU_CLICK);
+                Display::showToast("SEARCHING...", 600);
+                WeatherFetch::search();
+                return;
+            }
             if (s_textTarget == CLOCK_MANUAL_TARGET) {
                 s_text = false;
                 s_textTarget = -1;
@@ -2298,7 +2533,7 @@ void update() {
         if (s_page == SettingsPage::CLOCK) {
             leaveClockSettings();
             s_page = SettingsPage::SYSTEM;
-            s_idx = SYSTEM_N - 2;  // land on CLOCK row (index 6)
+            s_idx = 6;  // land on CLOCK row
             s_scroll = 0;
             keepVisible(SYSTEM_N);
             s_openMs = millis();
@@ -2307,7 +2542,21 @@ void update() {
         }
         if (s_page == SettingsPage::FOLDERS) {
             s_page = SettingsPage::SYSTEM;
-            s_idx = SYSTEM_N - 1;  // land on FOLDERS row (last)
+            s_idx = 7;  // land on FOLDERS row
+            s_scroll = 0;
+            keepVisible(SYSTEM_N);
+            s_openMs = millis();
+            SFX::play(SFX::BACK_NAV);
+            return;
+        }
+        if (s_page == SettingsPage::METEO) {
+            if (WeatherFetch::choosing) {
+                WeatherFetch::choosing = false;
+                SFX::play(SFX::BACK_NAV);
+                return;
+            }
+            s_page = SettingsPage::SYSTEM;
+            s_idx = 8;  // land on METEO row
             s_scroll = 0;
             keepVisible(SYSTEM_N);
             s_openMs = millis();
@@ -2361,6 +2610,25 @@ void update() {
         return;
     }
 
+    // METEO: quick-pick city result with digit keys 1/2/3
+    if (s_page == SettingsPage::METEO && WeatherFetch::choosing) {
+        for (char c : keys.word) {
+            if (c >= '1' && c <= '3') {
+                int idx = c - '1';
+                if (idx < WeatherFetch::resultCount) {
+                    WeatherFetch::choose(idx);
+                    SFX::play(SFX::CONFIRM);
+                    {
+                        char tmsg[24];
+                        snprintf(tmsg, sizeof(tmsg), "SET: %s", WeatherFetch::saved.name.c_str());
+                        Display::showToast(tmsg, 1200);
+                    }
+                }
+                return;
+            }
+        }
+    }
+
     if (!keys.enter) return;
 
     if (cur.kind == Kind::BIND) {
@@ -2384,6 +2652,8 @@ void update() {
             nextScenePage = SettingsPage::CLOCK;
         else if (s_page == SettingsPage::SYSTEM && cur.id == 7)
             nextScenePage = SettingsPage::FOLDERS;
+        else if (s_page == SettingsPage::SYSTEM && cur.id == 8)
+            nextScenePage = SettingsPage::METEO;
         if (nextScenePage != s_page) {
             if (nextScenePage != SettingsPage::FLORA) {
                 s_sceneParentPage = s_page;
@@ -2485,6 +2755,35 @@ void update() {
             }
             App::setMode(AppMode::MESH);
             SFX::play(SFX::MENU_CLICK);
+        } else if (s_page == SettingsPage::METEO) {
+            if (cur.id == 81) {
+                // SEARCH
+                Display::showToast("SEARCHING...", 600);
+                WeatherFetch::search();
+                SFX::play(SFX::MENU_CLICK);
+            } else if (cur.id >= 82 && cur.id <= 84) {
+                // Choose result 0,1,2
+                int idx = cur.id - 82;
+                if (idx < WeatherFetch::resultCount) {
+                    WeatherFetch::choose(idx);
+                    SFX::play(SFX::CONFIRM);
+                    {
+                        char tmsg[24];
+                        snprintf(tmsg, sizeof(tmsg), "SET: %s", WeatherFetch::saved.name.c_str());
+                        Display::showToast(tmsg, 1200);
+                    }
+                }
+            } else if (cur.id == 85) {
+                // CLEAR city
+                WeatherFetch::clearCity();
+                SFX::play(SFX::CONFIRM);
+                Display::showToast("REAL WEATHER OFF", 900);
+            } else if (cur.id == 86) {
+                // REFRESH
+                WeatherFetch::requestRefresh();
+                SFX::play(SFX::MENU_CLICK);
+                Display::showToast("REFRESH SOON", 800);
+            }
         }
         return;
     }
@@ -2501,7 +2800,12 @@ void update() {
         return;
     }
     if (cur.kind == Kind::TEXT) {
-        if (cur.id == 16) {
+        if (cur.id == 80) {
+            // METEO city search input
+            strncpy(s_edit, WeatherFetch::query.c_str(), sizeof(s_edit) - 1);
+            s_edit[sizeof(s_edit) - 1] = '\0';
+            s_textTarget = 80;
+        } else if (cur.id == 16) {
             s_edit[0] = '\0';
             s_textTarget = -1;
         } else {
@@ -2522,6 +2826,8 @@ static void drawConnect(M5Canvas& canvas) {
     const uint16_t UI_BG = 0x2145, UI_PANEL = 0x3A8A, UI_TITLE = 0xFFE0;
     const uint16_t UI_TEXT = 0xEF5D, UI_DIM = 0x9CD3, UI_SEL = 0xFDB6;
     canvas.fillSprite(UI_BG);
+    canvas.setFont(&fonts::Font0);
+    canvas.setTextWrap(false);
     canvas.setTextDatum(top_center);
     canvas.setTextSize(2);
     canvas.setTextColor(UI_TITLE);
@@ -2542,8 +2848,11 @@ static void drawConnect(M5Canvas& canvas) {
         canvas.setTextSize(1);
         canvas.fillRect(5, 64, DISPLAY_W - 10, 18, UI_SEL);
         canvas.setTextColor(UI_BG);
+        // Long passwords: show only the tail so the text stays inside the box
+        const size_t pl = strlen(s_edit);
+        const bool cut = pl > 34;
         char show[40];
-        snprintf(show, sizeof(show), ">%s", s_edit);
+        snprintf(show, sizeof(show), "%s%s_", cut ? "<" : ">", cut ? s_edit + (pl - 34) : s_edit);
         canvas.drawString(show, 10, 68);
         return;
     }
@@ -2568,15 +2877,15 @@ static void drawConnect(M5Canvas& canvas) {
             canvas.fillRect(5, y - 1, DISPLAY_W - 10, lh - 2, UI_PANEL);
             canvas.setTextColor(UI_TEXT);
         }
-        char name[16];
+        char name[14];
         strncpy(name, s_nets[idx].ssid, sizeof(name) - 1);
         name[sizeof(name) - 1] = '\0';
         canvas.drawString(name, 12, y);
         canvas.setTextDatum(top_right);
         canvas.setTextSize(1);
-        char rs[10];
-        snprintf(rs, sizeof(rs), "%s%d", s_nets[idx].open ? "OP " : "",
-                 (int)s_nets[idx].rssi);
+        char rs[12];
+        snprintf(rs, sizeof(rs), "%s%s%d", s_nets[idx].known ? "*" : "",
+                 s_nets[idx].open ? "OP " : "", (int)s_nets[idx].rssi);
         canvas.drawString(rs, DISPLAY_W - 10, y + 4);
         canvas.setTextDatum(top_left);
         canvas.setTextSize(2);
@@ -2768,6 +3077,7 @@ void draw(M5Canvas& canvas) {
     else if (s_page == SettingsPage::MESH) title = "MESH";
     else if (s_page == SettingsPage::KEYS) title = "KEYS";
     else if (s_page == SettingsPage::FOLDERS) title = "FOLDERS";
+    else if (s_page == SettingsPage::METEO)   title = "METEO";
 
     canvas.setTextDatum(top_center);
     canvas.setTextSize(2);
@@ -2819,6 +3129,40 @@ void draw(M5Canvas& canvas) {
         canvas.setTextColor(UI_TEXT);
         canvas.drawString("ENT = RESET   ESC = CANCEL",
                           DISPLAY_W / 2, boxY + 23);
+        canvas.setTextDatum(top_left);
+    }
+
+    // METEO: show search status or city results overlay
+    if (s_page == SettingsPage::METEO) {
+        canvas.setTextSize(1);
+        // Status line at bottom
+        canvas.setTextColor(UI_DIM);
+        canvas.setTextDatum(top_center);
+        // Show weather label (current status)
+        canvas.drawString(WeatherFetch::weatherLabel().c_str(), DISPLAY_W / 2, 110);
+
+        if (WeatherFetch::choosing && WeatherFetch::resultCount > 0) {
+            // Draw city selection overlay
+            const int16_t bx = 4, by = 28, bw = DISPLAY_W - 8, bh = 76;
+            canvas.fillRoundRect(bx, by, bw, bh, 4, 0x1082);
+            canvas.drawRoundRect(bx, by, bw, bh, 4, 0xFFE0);
+            canvas.setTextColor(0xFFE0);
+            canvas.drawString("SELECT CITY", DISPLAY_W / 2, by + 4);
+            canvas.setTextColor(UI_TEXT);
+            int ry = by + 16;
+            for (int i = 0; i < WeatherFetch::resultCount; i++) {
+                char buf[28];
+                snprintf(buf, sizeof(buf), "[%d] %s", i + 1,
+                         WeatherFetch::results[i].name.c_str());
+                canvas.drawString(buf, DISPLAY_W / 2, ry);
+                ry += 14;
+            }
+            canvas.setTextColor(UI_DIM);
+            canvas.drawString("PRESS 1/2/3   ESC CANCEL", DISPLAY_W / 2, by + 62);
+        } else if (WeatherFetch::searched) {
+            canvas.setTextColor(UI_DIM);
+            canvas.drawString(WeatherFetch::status.c_str(), DISPLAY_W / 2, 96);
+        }
         canvas.setTextDatum(top_left);
     }
 
