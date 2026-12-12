@@ -1,3 +1,14 @@
+## ❄️🎄 Merry Christmas & Happy Holidays! 🎄❄️
+
+To everyone who supports 0N3P0rK and everyone who helped bring it to life:
+thank you for the ideas, testing, feedback, and contributions. Wishing you a
+happy upcoming Christmas!
+
+A special Christmas greeting to my friend [@0ct0sec](https://github.com/0ct0sec),
+and thanks for the support and inspiration.
+
+---
+
 # 0N3P0rK — Project guide
 
 **Current version: 1.4.6**
@@ -16,15 +27,6 @@ Secret menu codes are **not** listed here (keep them private).
 > real sunrise/sunset transitions, a persistent METEO on/off switch, improved
 > Wi-Fi time sync, and working custom SD folders for captures, music, and IR.
 > Live clock HUD now shows only the time.
-
-## ❄️🎄 Merry Christmas & Happy Holidays! 🎄❄️
-
-To everyone who supports 0N3P0rK and everyone who helped bring it to life:
-thank you for the ideas, testing, feedback, and contributions. Wishing you a
-happy upcoming Christmas!
-
-A special Christmas greeting to my friend [@0ct0sec](https://github.com/0ct0sec),
-and thanks for the support and inspiration.
 
 ---
 
