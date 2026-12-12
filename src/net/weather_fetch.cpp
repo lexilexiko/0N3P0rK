@@ -5,6 +5,7 @@
 #include <WiFiClientSecure.h>
 #include <WiFi.h>
 #include <ArduinoJson.h>
+#include <string.h>
 #include "ap_sta.h"
 #include "../core/app.h"
 #include "../modes/fmradio.h"
@@ -77,7 +78,9 @@ struct NetSession {
 };
 
 // One blocking request to Open-Meteo. Returns true on success.
-static bool doFetch(float lat, float lon, int& code, float& temp, String& err) {
+static bool doFetch(float lat, float lon, int& code, float& temp,
+                    LiveWeather::SolarDay solarDays[LiveWeather::SOLAR_DAY_COUNT],
+                    bool& solarValid, String& err) {
     WiFiClientSecure client;
     client.setInsecure();
     client.setHandshakeTimeout(8);
@@ -88,7 +91,9 @@ static bool doFetch(float lat, float lon, int& code, float& temp, String& err) {
 
     String url = "https://api.open-meteo.com/v1/forecast?latitude=" +
                  String(lat, 4) + "&longitude=" + String(lon, 4) +
-                 "&current=temperature_2m,weather_code";
+                 "&current=temperature_2m,weather_code"
+                 "&daily=sunrise,sunset&timezone=auto&timeformat=unixtime"
+                 "&past_days=1&forecast_days=2";
     if (!http.begin(client, url)) { err = "WEATHER CONNECT FAILED"; return false; }
 
     int resp = http.GET();
@@ -102,6 +107,8 @@ static bool doFetch(float lat, float lon, int& code, float& temp, String& err) {
     JsonDocument filter;
     filter["current"]["temperature_2m"] = true;
     filter["current"]["weather_code"]   = true;
+    filter["daily"]["sunrise"][0]       = true;
+    filter["daily"]["sunset"][0]        = true;
     JsonDocument doc;
     DeserializationError e =
         deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
@@ -115,6 +122,27 @@ static bool doFetch(float lat, float lon, int& code, float& temp, String& err) {
     }
     code = cur["weather_code"].as<int>();
     temp = cur["temperature_2m"].as<float>();
+    solarValid = false;
+    JsonArrayConst sunrise = doc["daily"]["sunrise"].as<JsonArrayConst>();
+    JsonArrayConst sunset = doc["daily"]["sunset"].as<JsonArrayConst>();
+    if (sunrise.size() >= LiveWeather::SOLAR_DAY_COUNT &&
+        sunset.size() >= LiveWeather::SOLAR_DAY_COUNT) {
+        bool complete = true;
+        for (uint8_t i = 0; i < LiveWeather::SOLAR_DAY_COUNT; ++i) {
+            if (sunrise[i].isNull() || sunset[i].isNull()) {
+                complete = false;
+                break;
+            }
+            solarDays[i].sunrise = sunrise[i].as<int64_t>();
+            solarDays[i].sunset = sunset[i].as<int64_t>();
+            if (solarDays[i].sunrise <= 0 ||
+                solarDays[i].sunset <= solarDays[i].sunrise) {
+                complete = false;
+                break;
+            }
+        }
+        solarValid = complete;
+    }
     return true;
 }
 
@@ -193,6 +221,7 @@ void choose(int i) {
     status   = "SAVED: " + saved.name;
     LiveWeather::enabled = true;
     LiveWeather::valid   = false;
+    LiveWeather::solarValid = false;
     lastAttempt = 0;  // fetch on the next update()
 }
 
@@ -208,6 +237,7 @@ void clearCity() {
     p.end();
     LiveWeather::enabled = false;
     LiveWeather::valid   = false;
+    LiveWeather::solarValid = false;
     weatherCity   = "";
     weatherStatus = "CHOOSE CITY IN METEO";
 }
@@ -272,6 +302,7 @@ void update() {
         if (maxAge < 1800000u) maxAge = 1800000u;  // at least 30 min
         if (millis() - lastSuccess > maxAge) {
             LiveWeather::valid = false;
+            LiveWeather::solarValid = false;
             weatherStatus = "DATA TOO OLD";
         }
     }
@@ -281,6 +312,7 @@ void update() {
     if (weatherCity != saved.name) {
         weatherCity        = saved.name;
         LiveWeather::valid = false;
+        LiveWeather::solarValid = false;
         lastAttempt        = 0;
     }
 
@@ -292,12 +324,16 @@ void update() {
 
     int code = 0;
     float temp = 0;
+    LiveWeather::SolarDay solarDays[LiveWeather::SOLAR_DAY_COUNT] = {};
+    bool solarValid = false;
     String err;
     bool online = false;
     {
         NetSession session;
         online = netUp(session.joined, 12000, err);
-        lastFetchOK = online && doFetch(saved.lat, saved.lon, code, temp, err);
+        lastFetchOK = online &&
+                      doFetch(saved.lat, saved.lon, code, temp,
+                              solarDays, solarValid, err);
     }   // radio off and scene restored here
     // No WiFi at all: don't keep blocking every minute, try again in 5 min
     s_failWaitMs = online ? 60000u : 300000u;
@@ -305,6 +341,8 @@ void update() {
     if (lastFetchOK) {
         LiveWeather::code        = code;
         LiveWeather::temperature = temp;
+        memcpy(LiveWeather::solarDays, solarDays, sizeof(solarDays));
+        LiveWeather::solarValid   = solarValid;
         LiveWeather::valid       = true;
         lastSuccess              = millis();
         weatherStatus            = "UPDATED";

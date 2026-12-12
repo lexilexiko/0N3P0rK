@@ -43,7 +43,7 @@ enum SyncState : uint8_t {
     SYNC_VOLATILE,
     SYNC_NO_WIFI,
     SYNC_WIFI_FAILED,
-    SYNC_LOCATION_FAILED,
+    SYNC_NTP_FAILED,
     SYNC_BUSY,
     SYNC_TASK_FAILED,
     SYNC_SET_FAILED
@@ -155,7 +155,9 @@ static bool parseManual(const char* text, time_t& epoch) {
 static bool queryNtp(time_t& epoch) {
     static const char* const servers[] = {
         "pool.ntp.org",
-        "time.google.com"
+        "time.google.com",
+        "time.cloudflare.com",
+        "time.windows.com"
     };
 
     WiFiUDP udp;
@@ -171,35 +173,40 @@ static bool queryNtp(time_t& epoch) {
             address == IPAddress()) {
             continue;
         }
-        if (syncCancelRequested()) break;
-
-        uint8_t packet[48] = {};
-        packet[0] = 0x23;
-        if (!udp.beginPacket(address, 123)) continue;
-        if (udp.write(packet, sizeof(packet)) != sizeof(packet) ||
-            !udp.endPacket()) {
-            continue;
-        }
-
-        const uint32_t deadline = millis() + 5000;
-        while (!syncCancelRequested() &&
-               (int32_t)(deadline - millis()) > 0) {
-            const int packetSize = udp.parsePacket();
-            if (packetSize >= (int)sizeof(packet)) {
-                if (udp.read(packet, sizeof(packet)) != (int)sizeof(packet))
-                    break;
-                const uint32_t ntpSeconds =
-                    ((uint32_t)packet[40] << 24) |
-                    ((uint32_t)packet[41] << 16) |
-                    ((uint32_t)packet[42] << 8) |
-                    (uint32_t)packet[43];
-                if (ntpSeconds > NTP_EPOCH_DELTA) {
-                    epoch = (time_t)(ntpSeconds - NTP_EPOCH_DELTA);
-                    received = epoch >= MIN_VALID_EPOCH;
-                }
-                break;
+        for (uint8_t attempt = 0; attempt < 2 && !received &&
+             !syncCancelRequested(); ++attempt) {
+            while (udp.available()) udp.read();
+            uint8_t packet[48] = {};
+            packet[0] = 0x23;
+            if (!udp.beginPacket(address, 123)) continue;
+            if (udp.write(packet, sizeof(packet)) != sizeof(packet) ||
+                !udp.endPacket()) {
+                continue;
             }
-            vTaskDelay(pdMS_TO_TICKS(20));
+
+            const uint32_t deadline = millis() + 3000;
+            while (!syncCancelRequested() &&
+                   (int32_t)(deadline - millis()) > 0) {
+                const int packetSize = udp.parsePacket();
+                if (packetSize >= (int)sizeof(packet)) {
+                    if (udp.read(packet, sizeof(packet)) != (int)sizeof(packet))
+                        break;
+                    const uint8_t mode = packet[0] & 0x07;
+                    const uint8_t stratum = packet[1];
+                    const uint32_t ntpSeconds =
+                        ((uint32_t)packet[40] << 24) |
+                        ((uint32_t)packet[41] << 16) |
+                        ((uint32_t)packet[42] << 8) |
+                        (uint32_t)packet[43];
+                    if ((mode == 4 || mode == 5) && stratum > 0 &&
+                        ntpSeconds > NTP_EPOCH_DELTA) {
+                        epoch = (time_t)(ntpSeconds - NTP_EPOCH_DELTA);
+                        received = epoch >= MIN_VALID_EPOCH;
+                    }
+                    break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(20));
+            }
         }
     }
 
@@ -355,7 +362,7 @@ static void syncWorker(void*) {
     if (!received) {
         if (!gotZone) {
             // Both zone query and NTP failed — nothing useful to apply.
-            if (!setSyncState(SYNC_LOCATION_FAILED)) {
+            if (!setSyncState(SYNC_NTP_FAILED)) {
                 finishCancelledSync();
                 return;
             }
@@ -416,6 +423,14 @@ bool getLocalTime(struct tm& value) {
     if (!s_timeValid) return false;
     const time_t now = time(nullptr);
     return now >= MIN_VALID_EPOCH && localtime_r(&now, &value) != nullptr;
+}
+
+bool getEpoch(time_t& value) {
+    if (!s_timeValid) return false;
+    const time_t now = time(nullptr);
+    if (now < MIN_VALID_EPOCH) return false;
+    value = now;
+    return true;
 }
 
 bool hasRtc() {
@@ -583,7 +598,7 @@ const char* syncLabel() {
         case SYNC_VOLATILE: return "NO RTC";
         case SYNC_NO_WIFI: return "SET WIFI";
         case SYNC_WIFI_FAILED: return "WIFI FAIL";
-        case SYNC_LOCATION_FAILED: return "LOCATION FAIL";
+        case SYNC_NTP_FAILED: return "TIME SYNC FAIL";
         case SYNC_BUSY: return "STOP RADIO";
         case SYNC_TASK_FAILED: return "NO MEMORY";
         case SYNC_SET_FAILED: return "SET FAIL";

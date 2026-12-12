@@ -596,7 +596,7 @@ static const char* const H_SCENE[] = {
     "TYPE NAME. ENT SAVE.",
     "SKIN OF THE HOG.",
     "SHOW BOAR TUSKS.",
-    "AUTO OR LOCK A SEASON.",
+    "AUTO, REAL TEMP OR LOCK A SEASON.",
     "AUTO DUSK / DAY / NIGHT.",
     "CYCLIC WORLD WIDTH IN PIXELS.",
     "WALK SPEED AT THE EDGES.",
@@ -833,6 +833,7 @@ static const char* seasonName(uint8_t s) {
         case SeasonMode::NOIR:   return "NOIR";
         case SeasonMode::CITY:   return "CITY";
         case SeasonMode::DESERT: return "DESERT";
+        case SeasonMode::REAL:   return "REAL";
         default: return "?";
     }
 }

@@ -17,6 +17,7 @@ enum class ManualSetResult : uint8_t {
 bool begin();
 bool isLiveMode();
 bool getLocalTime(struct tm& value);
+bool getEpoch(time_t& value);
 bool hasRtc();
 
 ManualSetResult setManual(const char* compactDateTime);

@@ -37,9 +37,10 @@ enum class SeasonMode : uint8_t {
     RETRO  = 5,
     NOIR   = 6,
     CITY   = 7,  // urban alley — unlock lv 25
-    DESERT = 8   // dunes / palms — unlock lv 30
+    DESERT = 8,  // dunes / palms — unlock lv 30
+    REAL   = 9   // live weather temperature
 };
-static const uint8_t SEASON_MODE_COUNT = 9;
+static const uint8_t SEASON_MODE_COUNT = 10;
 
 enum class Season : uint8_t {
     SPRING = 0,

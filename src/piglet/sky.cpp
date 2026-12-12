@@ -4,6 +4,7 @@
 #include "avatar.h"
 #include "../core/config.h"
 #include "../core/clock.h"
+#include "../core/live_weather.h"
 #include <M5Cardputer.h>
 #include <string.h>
 #include <stdio.h>
@@ -101,6 +102,24 @@ static uint16_t nightAmountFromMinutes(int mins, Season season) {
     return 256;
 }
 
+static uint16_t nightAmountFromSolar(int64_t now, int64_t sunrise, int64_t sunset) {
+    const int64_t twilightSeconds = 30 * 60;
+    const int64_t dawnStart = sunrise - twilightSeconds;
+    const int64_t dawnEnd = sunrise + twilightSeconds;
+    const int64_t duskStart = sunset - twilightSeconds;
+    const int64_t duskEnd = sunset + twilightSeconds;
+
+    if (now < dawnStart) return 256;
+    if (now < dawnEnd)
+        return (uint16_t)(256 - ((now - dawnStart) * 256) /
+                          (dawnEnd - dawnStart));
+    if (now < duskStart) return 0;
+    if (now < duskEnd)
+        return (uint16_t)(((now - duskStart) * 256) /
+                          (duskEnd - duskStart));
+    return 256;
+}
+
 // Synthetic 6-min cycle, same season rules (no clock)
 static uint16_t nightAmountFromSynthetic(uint32_t secInCycle, Season season) {
     uint32_t sec = secInCycle % 360u;
@@ -138,6 +157,17 @@ static uint16_t computeNightTarget(uint32_t now) {
     s_lastNightTargetMs = now;
 
     if (Clock::isLiveMode()) {
+        time_t epoch = 0;
+        if (LiveWeather::enabled && LiveWeather::valid &&
+            LiveWeather::solarValid && Clock::getEpoch(epoch)) {
+            const LiveWeather::SolarDay& today = LiveWeather::solarDays[1];
+            if (today.sunset > today.sunrise) {
+                s_cachedNightTarget =
+                    nightAmountFromSolar((int64_t)epoch,
+                                         today.sunrise, today.sunset);
+                return s_cachedNightTarget;
+            }
+        }
         struct tm timeinfo{};
         if (Clock::getLocalTime(timeinfo)) {
             const int mins = timeinfo.tm_hour * 60 + timeinfo.tm_min;

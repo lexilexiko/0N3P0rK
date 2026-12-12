@@ -529,6 +529,19 @@ static void updateSeasonCycle(uint32_t now) {
     uint8_t mode = Config::personality().seasonMode;
     if (mode >= SEASON_MODE_COUNT) mode = 0;
 
+    if (mode == (uint8_t)SeasonMode::REAL) {
+        lastSeasonModeCfg = mode;
+        if (LiveWeather::enabled && LiveWeather::valid) {
+            const float temperature = LiveWeather::temperature;
+            Season liveSeason = temperature <= 0.0f ? Season::WINTER
+                              : temperature <= 10.0f ? Season::SPRING
+                              : temperature <= 20.0f ? Season::AUTUMN
+                              : Season::SUMMER;
+            setActiveSeason(liveSeason, now, activeSeason != liveSeason);
+        }
+        return;
+    }
+
     // Manual mode — lock season (RETRO included, not part of AUTO cycle)
     if (mode != (uint8_t)SeasonMode::AUTO) {
         Season forced = Season::SUMMER;
