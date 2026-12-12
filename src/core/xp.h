@@ -24,6 +24,9 @@ public:
     static uint32_t getXP();
     static uint32_t intoLevel();    // XP already earned toward next level
     static uint32_t needForNext();  // XP required for this level-up
+    static bool boostActive();
+    static uint8_t boostMultiplier();
+    static uint32_t boostRemainingMs();
     static bool blushUnlocked();
     static bool goldAppleUnlocked();
     static bool retroUnlocked();

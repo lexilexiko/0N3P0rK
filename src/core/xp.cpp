@@ -18,6 +18,9 @@ static bool s_ready = false;
 static bool s_dirty = false;
 static uint32_t s_lastPersist = 0;
 static bool s_allOnDisk = false;
+static uint32_t s_boostStartedAt = 0;
+static uint32_t s_boostDurationMs = 0;
+static uint8_t s_boostMultiplier = 1;
 
 // Early soft ramp (lv 1..7). From lv 8 onward each level costs a flat amount:
 //   same XP as old climb 1→8 (9000) + 1000.
@@ -60,6 +63,40 @@ static void persist(bool force) {
     s_lastPersist = millis();
 }
 
+static bool boostActiveAt(uint32_t now) {
+    if (!s_boostDurationMs) return false;
+    if ((uint32_t)(now - s_boostStartedAt) >= s_boostDurationMs) {
+        s_boostDurationMs = 0;
+        s_boostMultiplier = 1;
+        return false;
+    }
+    return true;
+}
+
+static void startBoost(uint32_t now) {
+    const uint32_t durationSeconds = (uint32_t)random(30, 301);
+    const uint32_t scaledDuration = durationSeconds - 30;
+    const uint8_t minMultiplier =
+        (uint8_t)(25 - (23 * scaledDuration) / 270);
+    const uint8_t maxMultiplier =
+        (uint8_t)(100 - (90 * scaledDuration) / 270);
+    s_boostStartedAt = now;
+    s_boostDurationMs = durationSeconds * 1000u;
+    s_boostMultiplier =
+        (uint8_t)random(minMultiplier, (long)maxMultiplier + 1);
+}
+
+static void announceBoost() {
+    const uint32_t durationSeconds = s_boostDurationMs / 1000u;
+    char message[40];
+    snprintf(message, sizeof(message), "XP BOOST x%u %02lu:%02lu",
+             (unsigned)s_boostMultiplier,
+             (unsigned long)(durationSeconds / 60u),
+             (unsigned long)(durationSeconds % 60u));
+    Display::showToast(message, 2800);
+    SFX::play(SFX::JACKPOT_XP);
+}
+
 uint8_t XP::getLevel() {
     uint32_t remain = s_xp;
     uint8_t lvl = 1;
@@ -73,6 +110,18 @@ uint8_t XP::getLevel() {
 }
 
 uint32_t XP::getXP() { return s_xp; }
+
+bool XP::boostActive() { return boostActiveAt(millis()); }
+
+uint8_t XP::boostMultiplier() {
+    return boostActiveAt(millis()) ? s_boostMultiplier : 1;
+}
+
+uint32_t XP::boostRemainingMs() {
+    const uint32_t now = millis();
+    if (!boostActiveAt(now)) return 0;
+    return s_boostDurationMs - (uint32_t)(now - s_boostStartedAt);
+}
 
 uint32_t XP::needForNext() {
     uint8_t lvl = getLevel();
@@ -203,6 +252,7 @@ void XP::begin() {
 }
 
 void XP::tick() {
+    boostActiveAt(millis());
     if (!s_dirty) return;
     if ((uint32_t)(millis() - s_lastPersist) < 2000) return;
     persist(true);
@@ -237,7 +287,15 @@ void XP::addXP(uint16_t amount) {
     uint8_t before = getLevel();
     uint32_t cap = xpToReach(XP_MAX_LEVEL);
     if (s_xp >= cap) return;
-    uint32_t next = s_xp + amount;
+    const uint32_t now = millis();
+    bool startedBoost = false;
+    if (!boostActiveAt(now) && random(20) == 0) {
+        startBoost(now);
+        startedBoost = true;
+    }
+    const uint8_t multiplier =
+        boostActiveAt(now) ? s_boostMultiplier : 1;
+    uint32_t next = s_xp + (uint32_t)amount * multiplier;
     if (next > cap) next = cap;
     s_xp = next;
     s_dirty = true;
@@ -246,4 +304,5 @@ void XP::addXP(uint16_t amount) {
         persist(true);  // keep the new level if power drops
         celebrate(after);
     }
+    if (startedBoost) announceBoost();
 }
