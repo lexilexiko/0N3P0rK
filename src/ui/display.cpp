@@ -459,7 +459,10 @@ void Display::drawToast() {
         toastActive = false;
         return;
     }
-    int w = (int)strlen(toastMessage) * 6 + 12;
+    mainCanvas.setFont(&fonts::Font0);
+    mainCanvas.setTextSize(1);
+    mainCanvas.setTextWrap(false);
+    int w = mainCanvas.textWidth(toastMessage) + 12;
     if (w > 220) w = 220;
     int x = (DISPLAY_W - w) / 2;
     int y = 4;
@@ -1094,6 +1097,18 @@ void Display::drawBottomBar() {
         snprintf(rightName, sizeof(rightName), "%dC", (int)(t < 0 ? t - 0.5f : t + 0.5f));
     }
 
+    const bool showFarmXp = App::mode() == AppMode::FARM &&
+                            !App::windowHidden() && !capLive;
+    if (showFarmXp && !left[0]) {
+        if (XP::getLevel() >= 50) {
+            snprintf(left, sizeof(left), "XP MAX");
+        } else {
+            snprintf(left, sizeof(left), "XP %lu/%lu",
+                     (unsigned long)XP::intoLevel(),
+                     (unsigned long)XP::needForNext());
+        }
+    }
+
     // When capture stays active behind a tool/menu, rotate its controls into
     // the same bar instead of hiding them under the capture status.
     if (capLive && ((millis() / 2500u) & 1u)) {
@@ -1181,6 +1196,18 @@ void Display::drawBottomBar() {
             x += 6;
         }
         bottomBar.setTextColor(TEXT_COL);
+
+        if (App::mode() == AppMode::FARM && !App::windowHidden()) {
+            const int barX = 3;
+            const int barY = BOTTOM_BAR_H - 2;
+            const int barW = DISPLAY_W - 2 * barX;
+            const uint32_t need = XP::needForNext();
+            int fillW = XP::getLevel() >= 50 ? barW
+                      : need ? (int)((uint64_t)XP::intoLevel() * barW / need) : 0;
+            if (fillW > barW) fillW = barW;
+            bottomBar.fillRect(barX, barY, barW, 2, dimRgb565(TEXT_COL));
+            if (fillW > 0) bottomBar.fillRect(barX, barY, fillW, 2, UiStyle::GOLD);
+        }
     }
 
     int iconX = DISPLAY_W - 2 - activityWidth;
